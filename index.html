@@ -68,7 +68,7 @@
     const rnd=(a,b)=>a+Math.random()*(b-a);
     function init(){
       tiles=[]; score=0; points=0; level=1; camera=0; ball={x:W/2,y:H-92,vy:0,r:16,grounded:false,trail:[],boostJumps:0,platform:null};
-      let x=W/2-70, y=H-48; tiles.push({x,y,w:140,h:18,base:x,amp:0,phase:0,index:0,hit:true,kind:'blue'});
+      let x=W/2-70, y=H-48; tiles.push({x,y,w:140,h:18,base:x,amp:0,phase:0,speed:1,fast:false,index:0,hit:true,kind:'blue'});
       for(let i=1;i<=108;i++){
         x=Math.max(55,Math.min(W-175,x+rnd(-150,150))); y-=rnd(69,86);
         const roll=Math.random(), kind=roll<.12?'purple':roll<.19?'red':'blue';
