@@ -123,13 +123,14 @@
       const target=Math.min(0,ball.y-H*.58);camera+=(target-camera)*Math.min(1,dt*4); if(ball.y-camera>H+70)end(false);
     }
     function glow(x,y,r,color,a=1){ctx.save();ctx.globalAlpha=a;ctx.fillStyle=color;ctx.shadowBlur=r*2;ctx.shadowColor=color;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.restore()}
+    function roundedTile(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath()}
     function draw(t){
       ctx.clearRect(0,0,W,H); let bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#081a41');bg.addColorStop(.55,'#050f27');bg.addColorStop(1,'#020715');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
       ctx.save();ctx.globalAlpha=.7;for(let i=0;i<70;i++){let x=(i*157)%W,y=(i*83+((t*18)%H))%H;ctx.fillStyle=i%4?'#7edcff':'#438bff';ctx.fillRect(x,y,1,1)}ctx.restore();
       for(const p of tiles){
         let y=p.y-camera;if(y<-30||y>H+30)continue;if(p.disabled){ctx.save();ctx.globalAlpha=.13;ctx.fillStyle='#8b9ab5';ctx.fillRect(p.x,y,p.w,p.h);ctx.restore();continue;}
         const colors=p.kind==='purple'?['#7221d8','#ce5dff','#6b22c7']:p.kind==='red'?['#a91c38','#ff526e','#8e1732']:['#087dde',p.hit?'#4ce5ff':'#1d9bff','#1662e7'];
-        let g=ctx.createLinearGradient(p.x,y,p.x+p.w,y);g.addColorStop(0,colors[0]);g.addColorStop(.48,colors[1]);g.addColorStop(1,colors[2]);ctx.save();ctx.shadowBlur=p.fast?30:22;ctx.shadowColor=colors[1];ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(p.x,y,p.w,p.h,8);ctx.fill();ctx.globalAlpha=.34;ctx.fillStyle='#e6fdff';ctx.beginPath();ctx.roundRect(p.x+7,y+3,p.w-14,3,3);ctx.fill();ctx.globalAlpha=.16;ctx.strokeStyle='#e8fcff';ctx.lineWidth=1;for(let sx=p.x+16;sx<p.x+p.w-8;sx+=13){ctx.beginPath();ctx.moveTo(sx,y+8);ctx.lineTo(sx+6,y+14);ctx.stroke()}ctx.restore();
+        let g=ctx.createLinearGradient(p.x,y,p.x+p.w,y);g.addColorStop(0,colors[0]);g.addColorStop(.48,colors[1]);g.addColorStop(1,colors[2]);ctx.save();ctx.shadowBlur=p.fast?30:22;ctx.shadowColor=colors[1];ctx.fillStyle=g;roundedTile(p.x,y,p.w,p.h,8);ctx.fill();ctx.globalAlpha=.34;ctx.fillStyle='#e6fdff';roundedTile(p.x+7,y+3,p.w-14,3,3);ctx.fill();ctx.globalAlpha=.16;ctx.strokeStyle='#e8fcff';ctx.lineWidth=1;for(let sx=p.x+16;sx<p.x+p.w-8;sx+=13){ctx.beginPath();ctx.moveTo(sx,y+8);ctx.lineTo(sx+6,y+14);ctx.stroke()}ctx.restore();
       }
       for(const q of ball.trail)glow(q.x,q.y-camera,ball.r*.55,'#24cfff',Math.max(0,q.a)*.18); glow(ball.x,ball.y-camera,ball.r,'#55e7ff');ctx.save();ctx.fillStyle='#d4fbff';ctx.shadowBlur=24;ctx.shadowColor='#27d7ff';ctx.beginPath();ctx.arc(ball.x-4,ball.y-camera-5,ball.r*.58,0,7);ctx.fill();ctx.restore();
       let vign=ctx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.8);vign.addColorStop(.5,'#00000000');vign.addColorStop(1,'#00071c88');ctx.fillStyle=vign;ctx.fillRect(0,0,W,H);
