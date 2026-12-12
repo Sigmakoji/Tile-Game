@@ -1,0 +1,10 @@
+{
+  "name": "Glowstep — 100 Tiles",
+  "short_name": "Glowstep",
+  "description": "A neon vertical platformer for desktop and mobile.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#03081a",
+  "theme_color": "#071a38"
+}
+
