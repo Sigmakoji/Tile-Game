@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#071a38" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>Glowstep — 100 Tiles</title>
+  <style>
+    :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.78); }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; overflow:hidden; font-family:Inter,ui-sans-serif,system-ui,sans-serif; color:#eaf8ff; background:radial-gradient(circle at 50% 0%,#10285c 0,#060b1c 44%,#02040d 100%); }
+    .shell { width:min(94vw,920px); }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 4px 12px; }
+    .brand { letter-spacing:.16em; font-weight:900; font-size:clamp(.8rem,2vw,1rem); text-transform:uppercase; color:#c9f7ff; text-shadow:0 0 14px var(--cyan); }
+    .hint { color:#a7c6e9; font-size:.78rem; }
+    .game { position:relative; aspect-ratio:16/9; overflow:hidden; border:1px solid rgba(103,223,255,.48); border-radius:24px; background:#03081a; box-shadow:0 0 0 1px rgba(51,130,255,.2), 0 18px 70px rgba(0,0,0,.55), inset 0 0 65px #123b8c33; }
+    canvas { width:100%; height:100%; display:block; touch-action:none; }
+    .hud { position:absolute; inset:0; pointer-events:none; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; }
+    .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; backdrop-filter:blur(8px); }
+    .stat small { display:block; color:#91b7d9; letter-spacing:.12em; font-size:.61rem; font-weight:800; text-transform:uppercase; }
+    .stat strong { display:block; font-size:1.25rem; line-height:1.1; color:#fff; }
+    .progress { width:150px; height:5px; border-radius:99px; background:#18355b; margin-top:6px; overflow:hidden; }
+    .progress i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#39edff,#3977ff); box-shadow:0 0 10px #46e6ff; transition:width .2s; }
+    .actions { pointer-events:auto; display:flex; gap:8px; }
+    button { border:1px solid #68dcff77; background:#0b2754cc; color:#eaf8ff; border-radius:11px; min-width:39px; height:39px; padding:0 11px; cursor:pointer; font:700 .78rem/1 inherit; transition:transform .12s,background .12s; }
+    button:hover { background:#124580; } button:active { transform:scale(.93); }
+    .overlay { position:absolute; inset:0; z-index:3; display:grid; place-items:center; padding:24px; background:linear-gradient(#07163255,#020716d9); text-align:center; }
+    .overlay[hidden] { display:none; }
+    .card { width:min(430px,90%); padding:30px 28px; border:1px solid #69e5ff88; border-radius:20px; background:linear-gradient(145deg,#102d61ee,#07152eee); box-shadow:0 0 40px #20bff844; }
+    .card h1 { margin:0 0 8px; font-size:clamp(2rem,7vw,3.3rem); letter-spacing:-.06em; text-shadow:0 0 19px #45dfff; }
+    .card p { margin:0 0 22px; color:#b6d6ee; line-height:1.55; font-size:.92rem; }
+    .primary { background:linear-gradient(135deg,#29daff,#2868ff); border:0; min-width:160px; height:48px; font-size:.9rem; box-shadow:0 0 24px #2eaeff77; }
+    .primary:hover { background:linear-gradient(135deg,#4de5ff,#4c81ff); }
+    .settings { position:absolute; z-index:4; top:68px; right:18px; width:215px; padding:15px; border-radius:15px; border:1px solid #5cdfff70; background:#071a38f7; box-shadow:0 15px 40px #0009; }
+    .settings[hidden] { display:none; }
+    .settings b { display:block; margin-bottom:12px; font-size:.78rem; letter-spacing:.12em; color:#aeefff; text-transform:uppercase; }
+    .setting { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:.82rem; color:#c7def1; }
+    .setting button { height:30px; min-width:57px; font-size:.67rem; }
+    .controls { display:flex; justify-content:center; gap:9px; margin-top:13px; }
+    .controls button { width:65px; height:45px; font-size:1.2rem; background:#0b2754; }
+    .controls button:nth-child(2) { width:110px; color:#fff; background:linear-gradient(135deg,#1e5dff,#1cbcf4); }
+    @media (max-width:600px) { .hint{display:none}.hud{padding:13px}.stat{padding:7px 9px}.progress{width:110px}.actions button{height:35px;min-width:35px}.game{border-radius:17px}.controls{margin-top:10px} }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="topbar"><div class="brand">Glowstep</div><div class="hint">← → / A D to move · Space to jump · P to pause</div></div>
+    <section class="game" aria-label="Glowstep game">
+      <canvas id="game" width="960" height="540"></canvas>
+      <div class="hud">
+        <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 100</strong><div class="progress"><i id="bar"></i></div></div>
+        <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Energy: standard</small></div>
+        <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
+      </div>
+      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div></div>
+      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><button class="primary" id="start">Start run</button></div></div>
+    </section>
+    <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
+  </main>
+  <script>
+  (() => {
+    const canvas=document.querySelector('#game'), ctx=canvas.getContext('2d');
+    const W=canvas.width,H=canvas.height, scoreEl=document.querySelector('#score'),bar=document.querySelector('#bar'),levelEl=document.querySelector('#level'),pointsEl=document.querySelector('#points'),energyEl=document.querySelector('#energy');
+    const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), start=document.querySelector('#start');
+    const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound');
+    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, held={left:false,right:false};
+    const rnd=(a,b)=>a+Math.random()*(b-a);
+    function init(){
+      tiles=[]; score=0; points=0; level=1; camera=0; ball={x:W/2,y:H-92,vy:0,r:16,grounded:false,trail:[],boostJumps:0,platform:null};
+      let x=W/2-70, y=H-48; tiles.push({x,y,w:140,h:18,base:x,amp:0,phase:0,index:0,hit:true,kind:'blue'});
+      for(let i=1;i<=108;i++){
+        x=Math.max(55,Math.min(W-175,x+rnd(-150,150))); y-=rnd(69,86);
+        const roll=Math.random(), kind=roll<.12?'purple':roll<.19?'red':'blue';
+        tiles.push({x,y,w:rnd(100,145),h:17,base:x,amp:rnd(18,64),phase:rnd(0,6.28),index:i,hit:false,kind,disabled:false});
+      }
+      updateHud();
+    }
+    function updateHud(){
+      level=Math.min(10,Math.floor(score/10)+1); scoreEl.textContent=score; bar.style.width=score+'%'; levelEl.textContent=level; pointsEl.textContent=points;
+      energyEl.textContent=ball.boostJumps?`Energy: BOOST ×${ball.boostJumps}`:'Energy: standard';
+    }
+    function blip(freq=320,d=.06,type='sine',vol=.035){if(!sound)return;try{audio??=new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
+    function revealRedDisabledTiles(){for(const p of tiles)p.disabled=false}
+    function jump(){
+      if(running&&!paused&&ball.grounded){
+        const boosted=ball.boostJumps>0; ball.vy=boosted?-650:-470; ball.grounded=false;
+        ball.platform=null; revealRedDisabledTiles();
+        if(boosted) ball.boostJumps--; updateHud(); blip(boosted?680:480,.08,'triangle',.05);
+      }
+    }
+    function begin(){init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ'; last=performance.now();requestAnimationFrame(loop);blip(220,.08,'sine',.04)}
+    function end(win){running=false;overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';blip(win?740:130,win?.25:.18,win?'sine':'sawtooth',.07)}
+    function togglePause(){if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';if(paused){overlay.hidden=false;title.textContent='Paused';message.textContent='Catch your breath. The tiles are waiting.';start.textContent='Resume';}else{overlay.hidden=true;last=performance.now();requestAnimationFrame(loop)}}
+    function loop(now){if(!running||paused)return;let dt=Math.min(.032,(now-last)/1000||0);last=now; update(dt,now/1000);draw(now/1000);if(running)requestAnimationFrame(loop)}
+    function update(dt,t){
+      const boosted=ball.boostJumps>0, accel=boosted?1280:980, maxSpeed=boosted?350:280, tileSpeed=1+(level-1)*.24;
+      if(held.left)ball.vx=(ball.vx||0)-accel*dt; if(held.right)ball.vx=(ball.vx||0)+accel*dt; ball.vx=(ball.vx||0)*Math.pow(.001,dt); ball.vx=Math.max(-maxSpeed,Math.min(maxSpeed,ball.vx)); ball.x+=ball.vx*dt; ball.x=Math.max(ball.r,Math.min(W-ball.r,ball.x));
+      ball.vy+=1150*dt; ball.y+=ball.vy*dt; ball.grounded=false;
+      if(ball.vy<0) revealRedDisabledTiles();
+      for(const p of tiles){
+        p.x=p.base+Math.sin(t*1.45*tileSpeed+p.phase)*p.amp*(1+(level-1)*.06);
+        if((!p.disabled||ball.platform===p.index)&&ball.vy>=0&&ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&ball.y+ball.r>=p.y&&ball.y+ball.r<=p.y+26){
+          ball.y=p.y-ball.r;ball.vy=0;ball.grounded=true;
+          if(ball.platform!==p.index){
+            ball.platform=p.index;
+            if(!p.hit){p.hit=true; score=Math.max(score,p.index); points+=10;}
+            if(p.kind==='purple'){points+=50;ball.boostJumps=3;blip(760,.16,'sine',.06)}
+            if(p.kind==='red'){for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true;blip(105,.18,'sawtooth',.07)}
+            updateHud(); if(p.kind==='blue')blip(270+(score%8)*40,.055,'sine',.03); if(score>=100){end(true);return;}
+          }
+        }
+      }
+      ball.trail.push({x:ball.x,y:ball.y,a:1});if(ball.trail.length>15)ball.trail.shift();ball.trail.forEach(q=>q.a-=dt*3);
+      const target=Math.min(0,ball.y-H*.58);camera+=(target-camera)*Math.min(1,dt*4); if(ball.y-camera>H+70)end(false);
+    }
+    function glow(x,y,r,color,a=1){ctx.save();ctx.globalAlpha=a;ctx.fillStyle=color;ctx.shadowBlur=r*2;ctx.shadowColor=color;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.restore()}
+    function draw(t){
+      ctx.clearRect(0,0,W,H); let bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#081a41');bg.addColorStop(.55,'#050f27');bg.addColorStop(1,'#020715');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+      ctx.save();ctx.globalAlpha=.7;for(let i=0;i<70;i++){let x=(i*157)%W,y=(i*83+((t*18)%H))%H;ctx.fillStyle=i%4?'#7edcff':'#438bff';ctx.fillRect(x,y,1,1)}ctx.restore();
+      for(const p of tiles){
+        let y=p.y-camera;if(y<-30||y>H+30)continue;if(p.disabled){ctx.save();ctx.globalAlpha=.13;ctx.fillStyle='#8b9ab5';ctx.fillRect(p.x,y,p.w,p.h);ctx.restore();continue;}
+        const colors=p.kind==='purple'?['#7221d8','#ce5dff','#6b22c7']:p.kind==='red'?['#a91c38','#ff526e','#8e1732']:['#087dde',p.hit?'#4ce5ff':'#1d9bff','#1662e7'];
+        let g=ctx.createLinearGradient(p.x,y,p.x+p.w,y);g.addColorStop(0,colors[0]);g.addColorStop(.5,colors[1]);g.addColorStop(1,colors[2]);ctx.save();ctx.shadowBlur=22;ctx.shadowColor=colors[1];ctx.fillStyle=g;ctx.fillRect(p.x,y,p.w,p.h);ctx.fillStyle='#fff';ctx.globalAlpha=.45;ctx.fillRect(p.x+5,y+3,p.w-10,2);ctx.restore();
+      }
+      for(const q of ball.trail)glow(q.x,q.y-camera,ball.r*.55,'#24cfff',Math.max(0,q.a)*.18); glow(ball.x,ball.y-camera,ball.r,'#55e7ff');ctx.save();ctx.fillStyle='#d4fbff';ctx.shadowBlur=24;ctx.shadowColor='#27d7ff';ctx.beginPath();ctx.arc(ball.x-4,ball.y-camera-5,ball.r*.58,0,7);ctx.fill();ctx.restore();
+      let vign=ctx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.8);vign.addColorStop(.5,'#00000000');vign.addColorStop(1,'#00071c88');ctx.fillStyle=vign;ctx.fillRect(0,0,W,H);
+    }
+    start.addEventListener('click',()=>{if(running&&paused)togglePause();else begin()});pauseBtn.addEventListener('click',togglePause);settingsBtn.addEventListener('click',()=>settings.hidden=!settings.hidden);soundBtn.addEventListener('click',()=>{sound=!sound;soundBtn.textContent=sound?'On':'Off';if(sound)blip(420)});
+    function key(e,on){let k=e.key.toLowerCase();if(['arrowleft','a'].includes(k)){held.left=on;e.preventDefault()}if(['arrowright','d'].includes(k)){held.right=on;e.preventDefault()}if((k===' '||k==='arrowup'||k==='w')&&on){jump();e.preventDefault()}if(k==='p'&&on)togglePause()}
+    addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)togglePause()});document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();k==='jump'?jump():held[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>{if(k!=='jump')held[k]=false}))}); init(); draw(0);
+  })();
+    if('serviceWorker' in navigator) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));
+  </script>
+</body>
+</html>
+
