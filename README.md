@@ -17,4 +17,6 @@ Open `index.html` in a modern browser. For PWA/offline installation testing, ser
 - Every 10 tiles advances a level, increasing sideways movement speed.
 - Purple tiles give 50 points and three higher/faster boosted jumps. They reward each new landing.
 - Red tiles hide themselves and the previous four tiles; they return when the ball jumps upward.
+- Some longer tiles sweep faster across the course, adding timing challenges.
+- A built-in upbeat procedural soundtrack and landing effects can be toggled in Settings.
 
