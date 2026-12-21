@@ -2,10 +2,11 @@
 
 Native Android wrapper for the Glowstep web build. The app is a single full-screen, edge-to-edge
 `WebView` activity (`app/src/main/java/com/sigmakoji/glowstep/MainActivity.java`) that loads the bundled
-offline game (`app/src/main/assets/www/index.html?native=1`) and forwards device safe-area insets to the
-page (`window.__setSafeArea(top,right,bottom,left)`).
+offline game from `file:///android_asset/www/index.html` and forwards device safe-area insets to the
+page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
+`window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.0 (1), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.1 (2), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
@@ -22,12 +23,26 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.1 -VersionCode 2
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.2 -VersionCode 3
 ```
 
-The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, aligns with
-`zipalign`, signs with `apksigner` using `glowstep-release.keystore` (created on first run) and prints the
+The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web
+assets and `classes.dex` with `aapt add` (using forward-slash entry names), aligns with `zipalign`,
+signs with `apksigner` using `glowstep-release.keystore` (created on first run) and prints the
 signature verification summary plus the final APK path.
 
 The bundled game assets live in `app/src/main/assets/www/`; copy the current `index.html`, icons and
 manifest there before building after web changes.
+
+## Load pitfalls already handled
+
+- WebView's `file:///android_asset/` protocol opens the literal file path, so query strings or fragments
+  such as `index.html?native=1` fail with `ERR_FILE_NOT_FOUND` (the asset loader logs
+  `Unable to open asset URL`). App mode is therefore flagged by the `GlowstepAndroid` JavaScript bridge,
+  not by the URL. `?native=1` remains supported for browser testing only.
+- On Windows, `aapt2 link -A <assets dir>` writes asset zip entries with backslashes
+  (`assets/www\index.html`), which Android's `AssetManager` cannot find (`ERR_FILE_NOT_FOUND`, blank
+  page). `build.ps1` adds assets with `aapt add` instead and fails the build if any zip entry name
+  contains a backslash or `assets/www/index.html` is missing.
+- If the bundled page still fails to load, `onReceivedError` shows a readable native error message
+  instead of an empty dark screen, and page console warnings/errors are logged under the `GlowstepWeb` tag.
