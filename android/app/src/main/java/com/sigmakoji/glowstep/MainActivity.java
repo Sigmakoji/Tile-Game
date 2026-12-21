@@ -7,6 +7,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -17,16 +18,21 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 /**
  * Full-screen, edge-to-edge host for the Glowstep web build.
- * The page runs with ?native=1, fills the whole display, and receives the device safe-area insets
- * (notches / cutouts / gesture bar) in CSS pixels through window.__setSafeArea(top,right,bottom,left).
+ * The WebView loads file:///android_asset/www/index.html (no query string: WebView's asset handler
+ * treats "?..." as part of the file name and returns ERR_FILE_NOT_FOUND). The page detects the app
+ * through the injected GlowstepAndroid bridge, fills the whole display, and receives the device
+ * safe-area insets (notches / cutouts / gesture bar) in CSS pixels through
+ * window.__setSafeArea(top,right,bottom,left).
  */
 public class MainActivity extends Activity {
     private WebView web;
@@ -83,7 +89,13 @@ public class MainActivity extends Activity {
         web.setHapticFeedbackEnabled(false);
         web.setLongClickable(false);
         web.setOnLongClickListener(v -> true);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
+                Log.i("GlowstepWeb", m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -96,6 +108,15 @@ public class MainActivity extends Activity {
                 lastTop = lastRight = lastBottom = lastLeft = -1;
                 view.requestApplyInsets();
             }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    String desc = String.valueOf(error != null ? error.getDescription() : "load failed");
+                    Log.e("Glowstep", "Main page failed to load: " + request.getUrl() + " (" + desc + ")");
+                    showLoadError(desc);
+                }
+            }
         });
         web.addJavascriptInterface(new HostBridge(), "GlowstepAndroid");
 
@@ -106,7 +127,21 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         enterImmersive();
-        web.loadUrl("file:///android_asset/www/index.html?native=1&v=1");
+        // Never append "?..." or "#..." to an asset URL: WebView's asset protocol opens the exact file path only.
+        web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    /** Visible native fallback when the bundled page cannot be opened (instead of an invisible dark page). */
+    private void showLoadError(String description) {
+        if (root == null) return;
+        TextView tv = new TextView(this);
+        tv.setText("Glowstep could not load the game page.\n\n" + description);
+        tv.setTextColor(Color.parseColor("#eaf8ff"));
+        tv.setTextSize(16f);
+        tv.setPadding(64, 160, 64, 64);
+        tv.setBackgroundColor(Color.parseColor("#03081a"));
+        root.removeAllViews();
+        root.addView(tv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private boolean isLocal(Uri uri) {
@@ -221,6 +256,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setPlaying(boolean value) {
             playing = value;
+            Log.i("Glowstep", "playing=" + value);
         }
     }
 
