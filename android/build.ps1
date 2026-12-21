@@ -1,8 +1,8 @@
 param(
     [string]$ToolsDir = "$env:LOCALAPPDATA\Temp\opencode\android-tools",
     [string]$OutApk = "",
-    [string]$VersionName = "1.0.0",
-    [int]$VersionCode = 1
+    [string]$VersionName = "1.0.1",
+    [int]$VersionCode = 2
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -40,7 +40,6 @@ Step 'aapt2 link'
     -I $platformJar `
     --manifest (Join-Path $app 'AndroidManifest.xml') `
     -R (Join-Path $build 'res.zip') `
-    -A (Join-Path $app 'assets') `
     --java (Join-Path $build 'gen') `
     --auto-add-overlay `
     --version-code $VersionCode --version-name $VersionName
@@ -60,18 +59,43 @@ $classes = Get-ChildItem (Join-Path $build 'classes') -Recurse -Filter *.class |
 & "$bt\d8.bat" --release --min-api 24 --lib $platformJar --output (Join-Path $build 'dex') @classes
 Check $LASTEXITCODE 'd8'
 
-# 5. Add classes.dex into the apk
+# 5. Add the web assets and classes.dex.
+#    Do NOT pass -A to aapt2 link on Windows: it writes asset entries with backslashes
+#    (assets/www\index.html), which Android's AssetManager / WebView file:///android_asset/ handler
+#    cannot open (blank "Webpage not available" / ERR_FILE_NOT_FOUND). Adding the files with
+#    "aapt add" from forward-slash relative paths stores valid assets/www/... entry names.
+Step 'add assets'
+Push-Location $app
+try {
+    $assetFiles = Get-ChildItem (Join-Path $app 'assets') -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $_.FullName.Substring($app.Length + 1).Replace('\', '/')
+    }
+    & "$bt\aapt.exe" add (Join-Path $build 'base.apk') @assetFiles
+    Check $LASTEXITCODE 'aapt add assets'
+} finally { Pop-Location }
+
 Step 'add classes.dex'
 Push-Location (Join-Path $build 'dex')
 try {
     & "$bt\aapt.exe" add (Join-Path $build 'base.apk') classes.dex
-    Check $LASTEXITCODE 'aapt add'
+    Check $LASTEXITCODE 'aapt add classes.dex'
 } finally { Pop-Location }
 
 # 6. Align
 Step 'zipalign'
-& "$bt\zipalign.exe" -f 4 (Join-Path $build 'base.apk') (Join-Path $build 'aligned.apk')
+$alignedApk = Join-Path $build 'aligned.apk'
+& "$bt\zipalign.exe" -f 4 (Join-Path $build 'base.apk') $alignedApk
 Check $LASTEXITCODE 'zipalign'
+
+# Guard against the Windows aapt2 backslash-asset bug ever slipping back in.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$chkZip = [System.IO.Compression.ZipFile]::OpenRead($alignedApk)
+try {
+    $badNames = @($chkZip.Entries | Where-Object { $_.FullName.Contains('\') } | ForEach-Object { $_.FullName })
+    if ($badNames.Count -gt 0) { throw "APK zip entries contain backslashes: $($badNames -join ', ')" }
+    if (-not ($chkZip.Entries | Where-Object { $_.FullName -eq 'assets/www/index.html' })) { throw 'assets/www/index.html missing from APK' }
+} finally { $chkZip.Dispose() }
 
 # 7. Sign (stable local release key so future builds can upgrade in place)
 $ks = Join-Path $here 'glowstep-release.keystore'
