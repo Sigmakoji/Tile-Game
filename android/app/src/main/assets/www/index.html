@@ -8,7 +8,9 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <title>Glowstep — 100 Tiles</title>
-  <script>if(/[?&]native\b/.test(location.search)||window.GlowstepAndroid){document.documentElement.classList.add('native');var mf=document.querySelector('link[rel="manifest"]');if(mf)mf.parentNode.removeChild(mf);}</script>
+  <script>
+    (function(){var d=document.documentElement,n=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;if(n){d.classList.add('native');var mf=document.querySelector('link[rel="manifest"]');if(mf)mf.parentNode.removeChild(mf);}var m='';try{m=localStorage.getItem('glowstep-controls')||''}catch(e){}if(m!=='touch'&&m!=='buttons'){m=n||(window.matchMedia&&matchMedia('(pointer: coarse)').matches)?'touch':'buttons'}if(d.dataset)d.dataset.controls=m;})();
+  </script>
   <style>
     :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.78); }
     * { box-sizing:border-box; }
@@ -33,7 +35,21 @@
     .overlay[hidden] { display:none; }
     .card { width:min(430px,90%); padding:30px 28px; border:1px solid #69e5ff88; border-radius:20px; background:linear-gradient(145deg,#102d61ee,#07152eee); box-shadow:0 0 40px #20bff844; }
     .card h1 { margin:0 0 8px; font-size:clamp(2rem,7vw,3.3rem); letter-spacing:-.06em; text-shadow:0 0 19px #45dfff; }
-    .card p { margin:0 0 22px; color:#b6d6ee; line-height:1.55; font-size:.92rem; }
+    .card p { margin:0 0 14px; color:#b6d6ee; line-height:1.55; font-size:.92rem; }
+    .mode { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 15px; padding:7px 9px 7px 12px; border:1px solid #4bb9ff44; border-radius:13px; background:#051329aa; text-align:left; }
+    .mode-label { font-size:.66rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#9cc8ea; white-space:nowrap; }
+    .seg { display:flex; gap:4px; padding:3px; border-radius:10px; background:#030d1f; }
+    .seg button { height:32px; min-width:72px; padding:0 11px; border-radius:8px; border:1px solid transparent; background:transparent; color:#a9cdea; font-size:.72rem; box-shadow:none; }
+    .seg button:hover { background:#123a6b; }
+    .seg button[aria-pressed="true"] { color:#fff; background:linear-gradient(135deg,#1e5dff,#1cbcf4); border-color:#8be9ff66; box-shadow:0 0 12px #2eaeff55; }
+    .seg button[aria-pressed="true"]:hover { background:linear-gradient(135deg,#3271ff,#2ec8fb); }
+    .setting + .setting { margin-top:8px; }
+    .touch-hint { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; justify-content:space-between; align-items:flex-end; gap:8px; padding:12px 14px; pointer-events:none; font-size:.66rem; font-weight:700; letter-spacing:.03em; color:#d7f4ff; text-shadow:0 1px 6px #000c; opacity:0; transition:opacity .5s; }
+    .touch-hint.show { opacity:.95; }
+    .touch-hint span { padding:5px 9px; border-radius:99px; background:#05122ac4; border:1px solid #58dbff40; white-space:nowrap; }
+    .touch-hint span:nth-child(2) { border-color:#7fe7ff88; color:#fff; }
+    html[data-controls="buttons"] .touch-hint { display:none; }
+    html[data-controls="touch"] .controls { display:none; }
     .primary { background:linear-gradient(135deg,#29daff,#2868ff); border:0; min-width:160px; height:48px; font-size:.9rem; box-shadow:0 0 24px #2eaeff77; }
     .primary:hover { background:linear-gradient(135deg,#4de5ff,#4c81ff); }
     .settings { position:absolute; z-index:4; top:68px; right:18px; width:215px; padding:15px; border-radius:15px; border:1px solid #5cdfff70; background:#071a38f7; box-shadow:0 15px 40px #0009; }
@@ -59,8 +75,14 @@
       .actions { gap:6px; }
       .actions button { height:30px; min-width:30px; padding:0 8px; }
       .card { padding:12px 16px; width:min(430px,94%); border-radius:15px; }
+      .overlay { padding:10px; }
       .card h1 { font-size:clamp(1.15rem,5.5vw,1.6rem); margin:0 0 4px; }
-      .card p { margin:0 0 10px; font-size:clamp(.64rem,2.6vw,.78rem); line-height:1.35; }
+      .card p { margin:0 0 8px; font-size:clamp(.64rem,2.6vw,.78rem); line-height:1.35; }
+      .mode { margin:0 0 9px; padding:4px 6px 4px 9px; border-radius:10px; }
+      .mode-label { font-size:.56rem; letter-spacing:.09em; }
+      .seg button { height:32px; min-width:64px; padding:0 8px; font-size:.66rem; }
+      .touch-hint { padding:7px 8px; font-size:.56rem; gap:5px; }
+      .touch-hint span { padding:3px 6px; }
       .primary { min-width:132px; height:38px; font-size:.78rem; }
       .settings { top:44px; right:10px; width:190px; padding:11px; }
       .controls { margin-top:8px; gap:8px; }
@@ -95,8 +117,9 @@
         <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Energy: standard</small></div>
         <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
       </div>
-      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div></div>
-      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><button class="primary" id="start">Start run</button></div></div>
+      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
+      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><button class="primary" id="start">Start run</button></div></div>
+      <div class="touch-hint" id="touchHint" aria-hidden="true"><span>◀ Hold left</span><span>Tap or swipe up to jump</span><span>Hold right ▶</span></div>
     </section>
     <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
   </main>
@@ -108,8 +131,11 @@
     const scoreEl=document.querySelector('#score'),bar=document.querySelector('#bar'),levelEl=document.querySelector('#level'),pointsEl=document.querySelector('#points'),energyEl=document.querySelector('#energy');
     const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), start=document.querySelector('#start');
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound');
-    const shell=document.querySelector('.shell');
+    const shell=document.querySelector('.shell'), root=document.documentElement;
+    const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint');
     let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus, sfxBus, sfxEcho, musicEcho, musicTimer=null, musicNext=0, musicStep=0, held={left:false,right:false};
+    let controlsMode='touch', hintTimer=null;
+    const touchHeld={left:false,right:false}, activePointers=new Map();
 
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
@@ -305,12 +331,12 @@
         if(boosted)ball.boostJumps--; updateHud(); jumpSound(boosted);
       }
     }
-    function begin(){init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();requestAnimationFrame(loop)}
-    function end(win){running=false;notifyHost();stopMusic();overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';if(win)winSound();else loseSound();}
+    function begin(){init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop)}
+    function end(win){running=false;clearTouchInput();hideTouchHint();notifyHost();stopMusic();overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';if(win)winSound();else loseSound();}
     function togglePause(){
       if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';clickSound(paused?330:440);notifyHost();
-      if(paused){stopMusic();overlay.hidden=false;title.textContent='Paused';message.textContent='Catch your breath. The tiles are waiting.';start.textContent='Resume';}
-      else{overlay.hidden=true;last=performance.now();startMusic();requestAnimationFrame(loop);}
+      if(paused){clearTouchInput();hideTouchHint();stopMusic();overlay.hidden=false;title.textContent='Paused';message.textContent='Catch your breath. The tiles are waiting.';start.textContent='Resume';}
+      else{overlay.hidden=true;last=performance.now();startMusic();showTouchHint();requestAnimationFrame(loop);}
     }
 
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
@@ -329,7 +355,8 @@
       }
       // Ride along with the tile under the ball.
       if(ball.grounded&&ball.platform!==null&&tiles[ball.platform])ball.x+=tiles[ball.platform].dx;
-      if(held.left)ball.vx-=accel*dt; if(held.right)ball.vx+=accel*dt;
+      const left=held.left||touchHeld.left, right=held.right||touchHeld.right;
+      if(left)ball.vx-=accel*dt; if(right)ball.vx+=accel*dt;
       ball.vx*=Math.pow(.001,dt); ball.vx=clamp(ball.vx,-maxSpeed,maxSpeed); ball.x+=ball.vx*dt; ball.x=clamp(ball.x,ball.r,W-ball.r);
       const prevBottom=ball.y+ball.r;
       ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
@@ -446,8 +473,8 @@
     /* ---------- layout / resize ---------- */
     function fitLayout(){
       if(isNative)return;
-      // Reserve space for the top bar and touch controls so nothing is clipped by mobile browser chrome.
-      const reserve=window.innerHeight<540?104:150;
+      // Reserve space for the top bar and (in Buttons mode) the touch buttons so nothing is clipped by mobile browser chrome.
+      const reserve=controlsMode==='buttons'?(window.innerHeight<540?104:150):(window.innerHeight<560?72:86);
       const byWidth=Math.min(window.innerWidth*.94,920);
       const byHeight=Math.max(230,(window.innerHeight-reserve)*16/9);
       if(shell)shell.style.width=Math.round(Math.min(byWidth,byHeight))+'px';
@@ -504,7 +531,7 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,resScale,canvasW:canvas.width,canvasH:canvas.height,held:{left:held.left,right:held.right}};}
+      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,resScale,canvasW:canvas.width,canvasH:canvas.height,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
     };
 
     /* ---------- input ---------- */
@@ -524,8 +551,55 @@
       if(k==='p'&&on)togglePause();
     }
     addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));
-    addEventListener('blur',()=>{held.left=false;held.right=false});
+    addEventListener('blur',()=>{held.left=false;held.right=false;clearTouchInput()});
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)togglePause()});
+
+    /* ---------- control scheme: direct Touch on the game surface (default on phones / APK) or on-screen Buttons ---------- */
+    function defaultControlsMode(){
+      if(isNative)return 'touch';
+      try{if(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches)return 'touch';}catch(_){}
+      return 'buttons';
+    }
+    function savedControlsMode(){
+      try{const v=localStorage.getItem('glowstep-controls');return v==='touch'||v==='buttons'?v:'';}catch(_){return '';}
+    }
+    function hideTouchHint(){
+      if(hintTimer){clearTimeout(hintTimer);hintTimer=null;}
+      if(touchHint&&touchHint.classList)touchHint.classList.remove('show');
+    }
+    function showTouchHint(){
+      if(!touchHint)return;
+      if(controlsMode!=='touch'||!running||paused){hideTouchHint();return;}
+      touchHint.classList.add('show');
+      if(hintTimer)clearTimeout(hintTimer);
+      hintTimer=setTimeout(()=>{touchHint.classList.remove('show');hintTimer=null;},4500);
+    }
+    function clearTouchInput(){
+      activePointers.clear();
+      touchHeld.left=false;touchHeld.right=false;
+    }
+    function applyControlsMode(mode,save){
+      controlsMode=mode==='buttons'?'buttons':'touch';
+      if(root.dataset)root.dataset.controls=controlsMode;else if(root.setAttribute)root.setAttribute('data-controls',controlsMode);
+      modeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===controlsMode)));
+      if(controlsToggle)controlsToggle.textContent=controlsMode==='buttons'?'Buttons':'Touch';
+      if(save){try{localStorage.setItem('glowstep-controls',controlsMode);}catch(_){}}
+      clearTouchInput();hideTouchHint();
+      if(!isNative)fitLayout();
+      scheduleResize();
+    }
+    modeButtons.forEach(b=>b.addEventListener('click',()=>{
+      if(controlsMode===b.dataset.mode)return;
+      clickSound(b.dataset.mode==='touch'?660:520);
+      applyControlsMode(b.dataset.mode,true);
+    }));
+    if(controlsToggle)controlsToggle.addEventListener('click',()=>{
+      if(running&&!paused)togglePause();          // changing layout mid-run pauses first so the run is not silently rebuilt
+      clickSound(controlsMode==='touch'?520:660);
+      applyControlsMode(controlsMode==='touch'?'buttons':'touch',true);
+    });
+    applyControlsMode(savedControlsMode()||defaultControlsMode(),false);
+
     document.querySelectorAll('[data-key]').forEach(b=>{
       const k=b.dataset.key;
       b.addEventListener('contextmenu',e=>e.preventDefault());
@@ -542,6 +616,61 @@
         ['mouseup','mouseleave'].forEach(ev=>b.addEventListener(ev,up));
       }
     });
+
+    /* Direct touch gameplay in Touch mode: hold the left or right half of the game surface to move, tap or swipe up
+       to jump. Extra fingers tap to jump without changing direction, so two-thumb play stays predictable. */
+    // A release only counts as a tap when it was brief: holding a side longer than this is movement only,
+    // so letting go after steering never causes an accidental jump.
+    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18;
+    function canvasPoint(clientX,clientY){const r=canvas.getBoundingClientRect();return {x:clientX-r.left,y:clientY-r.top,w:r.width};}
+    function syncTouchHeld(){
+      let l=false,r=false;
+      for(const p of activePointers.values()){if(p.side==='left')l=true;else if(p.side==='right')r=true;}
+      touchHeld.left=l;touchHeld.right=r;
+    }
+    function touchDown(id,clientX,clientY){
+      if(controlsMode!=='touch'||!running||paused)return;
+      const pos=canvasPoint(clientX,clientY);
+      const jumpFinger=activePointers.size>0;
+      const rec={id,startX:pos.x,startY:pos.y,t0:performance.now(),side:jumpFinger?'none':(pos.x<pos.w/2?'left':'right'),jumped:false};
+      activePointers.set(id,rec);syncTouchHeld();
+      if(jumpFinger){rec.jumped=true;jump();}
+    }
+    function touchMove(id,clientX,clientY){
+      const rec=activePointers.get(id);if(!rec||rec.jumped)return;
+      const pos=canvasPoint(clientX,clientY);
+      if(rec.startY-pos.y>SWIPE_UP_DIST){rec.jumped=true;jump();}
+    }
+    function touchUp(id,clientX,clientY,cancelled){
+      const rec=activePointers.get(id);if(!rec)return;
+      activePointers.delete(id);syncTouchHeld();
+      if(cancelled||rec.jumped)return;
+      const pos=canvasPoint(clientX,clientY);
+      if(performance.now()-rec.t0<=TAP_MAX_MS&&Math.hypot(pos.x-rec.startX,pos.y-rec.startY)<=TAP_SLOP)jump();
+    }
+    canvas.addEventListener('contextmenu',e=>e.preventDefault());
+    if(typeof window.PointerEvent!=='undefined'){
+      canvas.addEventListener('pointerdown',e=>{
+        if(controlsMode!=='touch'||!running||paused)return;
+        if(e.pointerType==='mouse'&&e.button!==0)return;
+        e.preventDefault();
+        try{canvas.setPointerCapture(e.pointerId);}catch(_){}
+        touchDown(e.pointerId,e.clientX,e.clientY);
+      });
+      canvas.addEventListener('pointermove',e=>{if(!activePointers.has(e.pointerId))return;e.preventDefault();touchMove(e.pointerId,e.clientX,e.clientY);});
+      canvas.addEventListener('pointerup',e=>touchUp(e.pointerId,e.clientX,e.clientY,false));
+      canvas.addEventListener('pointercancel',e=>touchUp(e.pointerId,e.clientX,e.clientY,true));
+    }else{
+      // Fallback for older WebViews without Pointer Events: touch events plus basic mouse support.
+      canvas.addEventListener('touchstart',e=>{if(controlsMode!=='touch'||!running||paused)return;e.preventDefault();for(const t of e.changedTouches)touchDown(t.identifier,t.clientX,t.clientY);},{passive:false});
+      canvas.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches)touchMove(t.identifier,t.clientX,t.clientY);},{passive:false});
+      canvas.addEventListener('touchend',e=>{for(const t of e.changedTouches)touchUp(t.identifier,t.clientX,t.clientY,false);});
+      canvas.addEventListener('touchcancel',e=>{for(const t of e.changedTouches)touchUp(t.identifier,t.clientX,t.clientY,true);});
+      canvas.addEventListener('mousedown',e=>{if(e.button!==0)return;e.preventDefault();touchDown('mouse',e.clientX,e.clientY);});
+      canvas.addEventListener('mousemove',e=>{if(activePointers.has('mouse'))touchMove('mouse',e.clientX,e.clientY);});
+      canvas.addEventListener('mouseup',e=>{if(activePointers.has('mouse'))touchUp('mouse',e.clientX,e.clientY,false);});
+      canvas.addEventListener('mouseleave',e=>{if(activePointers.has('mouse'))touchUp('mouse',e.clientX,e.clientY,true);});
+    }
 
     /* ---------- boot ---------- */
     if(!isNative)fitLayout();
