@@ -21,7 +21,14 @@
     .brand { letter-spacing:.16em; font-weight:900; font-size:clamp(.8rem,2vw,1rem); text-transform:uppercase; color:#c9f7ff; text-shadow:0 0 14px var(--cyan); }
     .hint { color:#a7c6e9; font-size:.78rem; }
     .game { position:relative; aspect-ratio:16/9; overflow:hidden; border:1px solid rgba(103,223,255,.48); border-radius:24px; background:#03081a; box-shadow:0 0 0 1px rgba(51,130,255,.2), 0 18px 70px rgba(0,0,0,.55), inset 0 0 65px #123b8c33; }
-    canvas { width:100%; height:100%; display:block; touch-action:none; }
+    canvas { width:100%; height:100%; display:block; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+    /* Touch-mode feedback: the side edge and arrow light up while the player is steering that way. */
+    .touch-fb { position:absolute; inset:0; pointer-events:none; display:none; }
+    html[data-controls="touch"] .touch-fb { display:block; }
+    .touch-fb i { position:absolute; top:0; bottom:0; width:30%; display:flex; align-items:center; font-style:normal; font-weight:900; font-size:1.5rem; color:#fff; opacity:0; transition:opacity .12s; text-shadow:0 0 16px var(--cyan); }
+    .touch-fb .fb-left { left:0; justify-content:flex-start; padding-left:10px; background:linear-gradient(90deg,#45dfff2b,#45dfff00); }
+    .touch-fb .fb-right { right:0; justify-content:flex-end; padding-right:10px; background:linear-gradient(270deg,#45dfff2b,#45dfff00); }
+    .touch-fb[data-left="1"] .fb-left, .touch-fb[data-right="1"] .fb-right { opacity:.8; }
     .hud { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; pointer-events:none; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; }
     .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; backdrop-filter:blur(8px); }
     .stat small { display:block; color:#91b7d9; letter-spacing:.12em; font-size:.61rem; font-weight:800; text-transform:uppercase; }
@@ -48,6 +55,7 @@
     .touch-hint.show { opacity:.95; }
     .touch-hint span { padding:5px 9px; border-radius:99px; background:#05122ac4; border:1px solid #58dbff40; white-space:nowrap; }
     .touch-hint span:nth-child(2) { border-color:#7fe7ff88; color:#fff; }
+    .touch-hint[data-left="1"] span:first-child, .touch-hint[data-right="1"] span:last-child { border-color:#8ff0ff; color:#fff; background:#0d3a6e; }
     html[data-controls="buttons"] .touch-hint { display:none; }
     html[data-controls="touch"] .controls { display:none; }
     .primary { background:linear-gradient(135deg,#29daff,#2868ff); border:0; min-width:160px; height:48px; font-size:.9rem; box-shadow:0 0 24px #2eaeff77; }
@@ -112,6 +120,7 @@
     <div class="topbar"><div class="brand">Glowstep</div><div class="hint">← → / A D to move · Space to jump · P to pause</div></div>
     <section class="game" aria-label="Glowstep game">
       <canvas id="game" width="960" height="540"></canvas>
+      <div class="touch-fb" id="touchFb" aria-hidden="true"><i class="fb-left">◀</i><i class="fb-right">▶</i></div>
       <div class="hud">
         <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 100</strong><div class="progress"><i id="bar"></i></div></div>
         <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Energy: standard</small></div>
@@ -119,7 +128,7 @@
       </div>
       <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
       <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><button class="primary" id="start">Start run</button></div></div>
-      <div class="touch-hint" id="touchHint" aria-hidden="true"><span>◀ Hold left</span><span>Tap or swipe up to jump</span><span>Hold right ▶</span></div>
+      <div class="touch-hint" id="touchHint" aria-hidden="true"><span>◀ Hold or drag</span><span>Tap or swipe up to jump</span><span>Hold or drag ▶</span></div>
     </section>
     <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
   </main>
@@ -132,14 +141,21 @@
     const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), start=document.querySelector('#start');
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound');
     const shell=document.querySelector('.shell'), root=document.documentElement;
-    const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint');
+    const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint'), touchFb=document.querySelector('#touchFb');
     let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus, sfxBus, sfxEcho, musicEcho, musicTimer=null, musicNext=0, musicStep=0, held={left:false,right:false};
     let controlsMode='touch', hintTimer=null;
     const touchHeld={left:false,right:false}, activePointers=new Map();
 
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
-    let GRAVITY=1600, jumpVel=566, boostJumpVel=851, hAccel=1050, hMax=300, tileBase=172, gapAvg=73, gapMin=64, gapMax=82;
+    let GRAVITY=1600, jumpVel=566, boostJumpVel=851, hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82;
+    // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop, and it is
+    // capped so even the fastest tiles at level 10 stay readable instead of zipping across the screen.
+    const TILE_BASE_SPAN=.20;      // fraction of the world width per second for a sweep=1 tile at level 1
+    const TILE_LEVEL_GROWTH=.045;  // each level adds 4.5% pace...
+    const TILE_LEVEL_CAP=1.40;     // ...up to +40% (level 10)
+    const TILE_MAX_SPAN=.50;       // hard cap: no tile ever crosses more than half the screen per second
+    const TILE_TURN_SPAN=.035;     // soft turnaround zone in front of each wall
     const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const rnd=(a,b)=>a+Math.random()*(b-a);
 
@@ -155,14 +171,15 @@
       const hs=gapAvg/73;
       hAccel=1050*hs;
       hMax=300*hs;
-      tileBase=172*hs;
+      tileBase=W*TILE_BASE_SPAN;
+      tileMaxSpeed=W*TILE_MAX_SPAN;
     }
 
     /* ---------- game state ---------- */
     function init(){
-      tiles=[]; score=0; points=0; level=1; camera=0;
+      tiles=[]; score=0; points=0; level=1; camera=0; tilePace=1;
       const startY=H-58;
-      ball={x:W/2,y:startY-44,vx:0,vy:0,r:16,grounded:false,trail:[],boostJumps:0,platform:null};
+      ball={x:W/2,y:startY-44,vx:0,vy:0,r:16,grounded:false,trail:[],boostJumps:0,platform:null,doomed:false};
       let x=W/2-70, y=startY;
       tiles.push({x,y,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true});
       let prevX=x;
@@ -176,7 +193,7 @@
         w=Math.round(w/4)*4;                   // quantized widths let tile sprites be cached
         const h=fast?18:16;
         x=clamp(prevX+rnd(-startOff,startOff),10,W-w-10); prevX=x;
-        tiles.push({x,y,w,h,index:i,hit:false,kind,disabled:false,fast,sweep:fast?rnd(1.7,2.2):rnd(.8,1.05),dir:Math.random()<.5?-1:1,dx:0,home:false});
+        tiles.push({x,y,w,h,index:i,hit:false,kind,disabled:false,fast,sweep:fast?rnd(1.5,1.9):rnd(.8,1.05),dir:Math.random()<.5?-1:1,dx:0,home:false});
       }
       updateHud();
     }
@@ -323,11 +340,10 @@
 
     /* ---------- actions ---------- */
     function notifyHost(){try{if(window.GlowstepAndroid)window.GlowstepAndroid.setPlaying(!!(running&&!paused));}catch(e){}}
-    function revealRedDisabledTiles(){for(const p of tiles)p.disabled=false}
     function jump(){
-      if(running&&!paused&&ball.grounded){
+      if(running&&!paused&&ball.grounded&&!ball.doomed){
         const boosted=ball.boostJumps>0; ball.vy=boosted?-boostJumpVel:-jumpVel; ball.grounded=false;
-        ball.platform=null; revealRedDisabledTiles();
+        ball.platform=null;
         if(boosted)ball.boostJumps--; updateHud(); jumpSound(boosted);
       }
     }
@@ -342,15 +358,29 @@
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
     function loop(now){if(!running||paused)return;let dt=Math.min(.032,(now-last)/1000||0);last=now;update(dt,now/1000);draw(now/1000);if(running)requestAnimationFrame(loop)}
     function update(dt,t){
-      const boosted=ball.boostJumps>0, accel=boosted?hAccel*1.3:hAccel, maxSpeed=boosted?hMax*1.25:hMax, tileSpeed=1+(level-1)*.24;
-      // Tiles patrol from one edge of the course to the other, reversing at the walls.
+      const boosted=ball.boostJumps>0, accel=boosted?hAccel*1.3:hAccel, maxSpeed=boosted?hMax*1.25:hMax;
+      // Tile pace rises gently with the level (easing so a level-up never snaps the speed) and stays capped.
+      const paceTarget=Math.min(TILE_LEVEL_CAP,1+(level-1)*TILE_LEVEL_GROWTH);
+      tilePace+=(paceTarget-tilePace)*Math.min(1,dt*2.5);
+      const turnZone=W*TILE_TURN_SPAN;
+      // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the
+      // walls and reflect any leftover travel in the same frame, so motion glides instead of snapping.
       for(const p of tiles){
         if(p.home){p.dx=0;continue;}
-        const before=p.x;
-        p.x+=p.sweep*tileBase*tileSpeed*p.dir*dt;
-        const min=10,max=W-p.w-10;
-        if(p.x<=min){p.x=min;p.dir=1}
-        else if(p.x>=max){p.x=max;p.dir=-1}
+        const before=p.x, min=10, max=W-p.w-10;
+        let speed=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
+        // Ease by distance to the nearest wall so a tile slows into the wall, reverses gently and
+        // accelerates away from it again instead of snapping between speeds.
+        const edgeDist=Math.min(p.x-min,max-p.x);
+        if(edgeDist<turnZone){const k=clamp(edgeDist/turnZone,0,1);speed*=.3+.7*k*k*(3-2*k);}
+        let remaining=speed*dt;
+        for(let guard=0;guard<3&&remaining>0;guard++){
+          const room=p.dir>0?max-p.x:p.x-min;
+          if(remaining<=room){p.x+=p.dir*remaining;remaining=0;}
+          else{p.x=p.dir>0?max:min;remaining-=Math.max(0,room);p.dir=-p.dir;}
+        }
+        p.x=clamp(p.x,min,max);
+        if(p.x<=min)p.dir=1;else if(p.x>=max)p.dir=-1;
         p.dx=p.x-before;
       }
       // Ride along with the tile under the ball.
@@ -360,17 +390,24 @@
       ball.vx*=Math.pow(.001,dt); ball.vx=clamp(ball.vx,-maxSpeed,maxSpeed); ball.x+=ball.vx*dt; ball.x=clamp(ball.x,ball.r,W-ball.r);
       const prevBottom=ball.y+ball.r;
       ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
-      if(ball.vy<0) revealRedDisabledTiles();
       const bottom=ball.y+ball.r;
-      for(const p of tiles){
-        const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
-        if((!p.disabled||ball.platform===p.index)&&ball.vy>=0&&ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed){
+      if(!ball.doomed){
+        for(const p of tiles){
+          const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
+          if(p.disabled||ball.vy<0||!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
+          if(p.kind==='red'){
+            // Trapdoor: a red tile never supports the ball. It disappears together with the four tiles
+            // below it (the ghost effect), and the ball falls straight through and out of the run.
+            for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true;
+            ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0); ball.doomed=true;
+            redLandSound();
+            continue;
+          }
           ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true;
           if(ball.platform!==p.index){
             ball.platform=p.index;
             if(!p.hit){p.hit=true; score=Math.max(score,p.index); points+=10;}
             if(p.kind==='purple'){points+=50; ball.boostJumps=3; purpleLandSound();}
-            else if(p.kind==='red'){for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true; redLandSound();}
             else blueLandSound(p.index);
             updateHud(); if(score>=100){end(true);return;}
           }
@@ -531,7 +568,7 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,resScale,canvasW:canvas.width,canvasH:canvas.height,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
+      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,doomed:!!ball.doomed,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,resScale,canvasW:canvas.width,canvasH:canvas.height,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
     };
 
     /* ---------- input ---------- */
@@ -577,6 +614,7 @@
     function clearTouchInput(){
       activePointers.clear();
       touchHeld.left=false;touchHeld.right=false;
+      syncTouchHeld();
     }
     function applyControlsMode(mode,save){
       controlsMode=mode==='buttons'?'buttons':'touch';
@@ -617,29 +655,40 @@
       }
     });
 
-    /* Direct touch gameplay in Touch mode: hold the left or right half of the game surface to move, tap or swipe up
-       to jump. Extra fingers tap to jump without changing direction, so two-thumb play stays predictable. */
+    /* Direct touch gameplay in Touch mode: hold the left or right half of the game surface to move, drag
+       sideways to steer (the drag direction overrides the half the finger started in, so swiping left or
+       right works anywhere on the game surface), and tap or swipe up to jump. Extra fingers can jump
+       without changing direction, so two-thumb play stays predictable. */
     // A release only counts as a tap when it was brief: holding a side longer than this is movement only,
-    // so letting go after steering never causes an accidental jump.
-    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18;
+    // so letting go after steering never causes an accidental jump. A horizontal drag past STEER_DRAG
+    // switches steering to the drag direction; returning to the start point restores the resting side.
+    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=16;
     function canvasPoint(clientX,clientY){const r=canvas.getBoundingClientRect();return {x:clientX-r.left,y:clientY-r.top,w:r.width};}
     function syncTouchHeld(){
       let l=false,r=false;
       for(const p of activePointers.values()){if(p.side==='left')l=true;else if(p.side==='right')r=true;}
       touchHeld.left=l;touchHeld.right=r;
+      const dl=l?'1':'0', dr=r?'1':'0';
+      if(touchFb&&touchFb.dataset){touchFb.dataset.left=dl;touchFb.dataset.right=dr;}
+      if(touchHint&&touchHint.dataset){touchHint.dataset.left=dl;touchHint.dataset.right=dr;}
     }
     function touchDown(id,clientX,clientY){
       if(controlsMode!=='touch'||!running||paused)return;
       const pos=canvasPoint(clientX,clientY);
       const jumpFinger=activePointers.size>0;
-      const rec={id,startX:pos.x,startY:pos.y,t0:performance.now(),side:jumpFinger?'none':(pos.x<pos.w/2?'left':'right'),jumped:false};
+      const rest=jumpFinger?'none':(pos.x<pos.w/2?'left':'right');
+      const rec={id,startX:pos.x,startY:pos.y,x:pos.x,y:pos.y,t0:performance.now(),rest,side:rest,jumped:false};
       activePointers.set(id,rec);syncTouchHeld();
       if(jumpFinger){rec.jumped=true;jump();}
     }
     function touchMove(id,clientX,clientY){
-      const rec=activePointers.get(id);if(!rec||rec.jumped)return;
+      const rec=activePointers.get(id);if(!rec)return;
       const pos=canvasPoint(clientX,clientY);
-      if(rec.startY-pos.y>SWIPE_UP_DIST){rec.jumped=true;jump();}
+      rec.x=pos.x;rec.y=pos.y;
+      const dx=pos.x-rec.startX;
+      const side=dx>STEER_DRAG?'right':dx<-STEER_DRAG?'left':rec.rest;
+      if(side!==rec.side){rec.side=side;syncTouchHeld();}
+      if(!rec.jumped&&rec.startY-pos.y>SWIPE_UP_DIST){rec.jumped=true;jump();}
     }
     function touchUp(id,clientX,clientY,cancelled){
       const rec=activePointers.get(id);if(!rec)return;
