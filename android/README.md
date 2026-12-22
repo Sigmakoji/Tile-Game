@@ -6,17 +6,21 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.2 (3), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.3 (4), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
 - Controls: the start / pause card offers a **Controls** choice before starting — **Touch** (default) or
   **Buttons**; the choice is remembered and can also be flipped from Settings (which pauses an active run
   first). Touch mode hides the button bar so the game fills the whole screen: hold the left or right half
-  of the game surface to move, tap quickly or swipe up to jump, and a second finger tapping anywhere jumps
-  without changing direction. Buttons mode shows the large on-screen Left / JUMP / Right buttons
-  (multi-touch); desktop keyboard controls work in either mode. Settings sound toggle, Android Back
-  button pauses an active run, losing window focus or switching apps pauses the run
+  of the game surface to move, drag or swipe sideways to steer in the drag direction (the drag overrides
+  the starting half), tap quickly or swipe up to jump, and a second finger tapping anywhere jumps without
+  changing direction (dragging that finger sideways steers too). The active side edge and arrow light up
+  while steering. On Android 10+ the bottom corners along both side edges are excluded from system
+  back-gestures so a thumb resting near the screen edge steers the game instead of leaving or pausing it.
+  Buttons mode shows the large on-screen Left / JUMP / Right buttons (multi-touch); desktop keyboard
+  controls work in either mode. Settings sound toggle, Android Back button pauses an active run, losing
+  window focus or switching apps pauses the run
 - Performance: canvas backing store rendered at device pixel ratio (capped at 2400x2600 px), cached
   background / ball / trail / tile sprites rebuilt only on resize, allocation-light `requestAnimationFrame` loop
 
