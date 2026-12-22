@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -26,6 +27,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Full-screen, edge-to-edge host for the Glowstep web build.
  * The WebView loads file:///android_asset/www/index.html (no query string: WebView's asset handler
@@ -39,6 +43,7 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private volatile boolean playing = false;
     private int lastTop = -1, lastRight = -1, lastBottom = -1, lastLeft = -1;
+    private int gestureW = -1, gestureH = -1;
 
     @SuppressWarnings("deprecation")
     @SuppressLint("SetJavaScriptEnabled")
@@ -121,6 +126,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new HostBridge(), "GlowstepAndroid");
 
         root.addView(web);
+        // Refresh the side-edge gesture exclusion zone whenever the WebView changes size (rotation, split screen).
+        web.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> updateGestureExclusion());
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             computeSafeArea(insets);
             return insets;
@@ -129,6 +136,27 @@ public class MainActivity extends Activity {
         enterImmersive();
         // Never append "?..." or "#..." to an asset URL: WebView's asset protocol opens the exact file path only.
         web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    /**
+     * Keep Android 10+ edge back-gestures from cancelling a touch hold that starts in the bottom corners of
+     * the display (where thumbs naturally rest while steering). The system honours up to 200dp of exclusion
+     * along each side edge; the zone is refreshed when the view size changes.
+     */
+    @SuppressWarnings("NewApi")
+    private void updateGestureExclusion() {
+        if (Build.VERSION.SDK_INT < 29 || web == null) return;
+        int w = web.getWidth(), h = web.getHeight();
+        if (w <= 0 || h <= 0 || (w == gestureW && h == gestureH)) return;
+        gestureW = w;
+        gestureH = h;
+        float d = getResources().getDisplayMetrics().density;
+        int band = Math.min(w / 2, Math.round(72 * d));
+        int tall = Math.min(h, Math.round(200 * d));
+        List<Rect> rects = new ArrayList<>();
+        rects.add(new Rect(0, h - tall, band, h));
+        rects.add(new Rect(w - band, h - tall, w, h));
+        web.setSystemGestureExclusionRects(rects);
     }
 
     /** Visible native fallback when the bundled page cannot be opened (instead of an invisible dark page). */
