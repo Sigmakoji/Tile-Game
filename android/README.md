@@ -6,7 +6,7 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.3 (4), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.4 (5), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
@@ -21,8 +21,16 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   Buttons mode shows the large on-screen Left / JUMP / Right buttons (multi-touch); desktop keyboard
   controls work in either mode. Settings sound toggle, Android Back button pauses an active run, losing
   window focus or switching apps pauses the run
-- Performance: canvas backing store rendered at device pixel ratio (capped at 2400x2600 px), cached
-  background / ball / trail / tile sprites rebuilt only on resize, allocation-light `requestAnimationFrame` loop
+- Performance: canvas backing store rendered at device pixel ratio capped at 2×, cached background /
+  ball / trail / tile sprites rebuilt only on resize or quality change, allocation-free
+  `requestAnimationFrame` loop, no `backdrop-filter` blur over the canvas, desynchronized opaque canvas.
+  Adaptive quality: sustained slow frames (low-end device or screen recording) step the internal render
+  scale down 1 → 0.8 → 0.64 → 0.5 and a new run restores full quality; on displays above ~60 Hz only
+  alternate vsyncs are rendered so the game runs near 60 fps at half the GPU load.
+- Gameplay: per-level tile pace follows a concave curve from 1× to Vmax (≈1.47×) at level 6 and stays
+  straight at Vmax through level 10; Vmax equals the hard ceiling of half the screen width per second.
+  Red tiles never hold the ball and ghost themselves plus the four tiles below (five in total); still-glowing
+  tiles below catch the ball, and the home tile plus the next two tiles are never red on a new run.
 
 ## Build
 
@@ -32,7 +40,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.3 -VersionCode 4
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.4 -VersionCode 5
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web
