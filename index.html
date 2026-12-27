@@ -12,7 +12,7 @@
     (function(){var d=document.documentElement,n=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;if(n){d.classList.add('native');var mf=document.querySelector('link[rel="manifest"]');if(mf)mf.parentNode.removeChild(mf);}var m='';try{m=localStorage.getItem('glowstep-controls')||''}catch(e){}if(m!=='touch'&&m!=='buttons'){m=n||(window.matchMedia&&matchMedia('(pointer: coarse)').matches)?'touch':'buttons'}if(d.dataset)d.dataset.controls=m;})();
   </script>
   <style>
-    :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.78); }
+    :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.9); }
     * { box-sizing:border-box; }
     html, body { height:100%; }
     body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; overflow:hidden; overscroll-behavior:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent; -webkit-text-size-adjust:100%; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); font-family:Inter,ui-sans-serif,system-ui,sans-serif; color:#eaf8ff; background:radial-gradient(circle at 50% 0%,#10285c 0,#060b1c 44%,#02040d 100%); }
@@ -30,7 +30,8 @@
     .touch-fb .fb-right { right:0; justify-content:flex-end; padding-right:10px; background:linear-gradient(270deg,#45dfff2b,#45dfff00); }
     .touch-fb[data-left="1"] .fb-left, .touch-fb[data-right="1"] .fb-right { opacity:.8; }
     .hud { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; pointer-events:none; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; }
-    .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; backdrop-filter:blur(8px); }
+    /* No backdrop-filter here: blurring a panel over a constantly animating canvas is very expensive on mobile WebViews. */
+    .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; }
     .stat small { display:block; color:#91b7d9; letter-spacing:.12em; font-size:.61rem; font-weight:800; text-transform:uppercase; }
     .stat strong { display:block; font-size:1.25rem; line-height:1.1; color:#fff; }
     .progress { width:150px; height:5px; border-radius:99px; background:#18355b; margin-top:6px; overflow:hidden; }
@@ -134,7 +135,7 @@
   </main>
   <script>
   (() => {
-    const canvas=document.querySelector('#game'), ctx=canvas.getContext('2d');
+    const canvas=document.querySelector('#game'), ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
     // Native Android mode: either the ?native query flag (browser testing) or the GlowstepAndroid bridge injected by the APK.
     const isNative=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;
     const scoreEl=document.querySelector('#score'),bar=document.querySelector('#bar'),levelEl=document.querySelector('#level'),pointsEl=document.querySelector('#points'),energyEl=document.querySelector('#energy');
@@ -149,15 +150,28 @@
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
     let GRAVITY=1600, jumpVel=566, boostJumpVel=851, hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82;
-    // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop, and it is
-    // capped so even the fastest tiles at level 10 stay readable instead of zipping across the screen.
-    const TILE_BASE_SPAN=.20;      // fraction of the world width per second for a sweep=1 tile at level 1
-    const TILE_LEVEL_GROWTH=.045;  // each level adds 4.5% pace...
-    const TILE_LEVEL_CAP=1.40;     // ...up to +40% (level 10)
-    const TILE_MAX_SPAN=.50;       // hard cap: no tile ever crosses more than half the screen per second
-    const TILE_TURN_SPAN=.035;     // soft turnaround zone in front of each wall
+    // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop. The pace rises every
+    // level along a concave curve (quarter sine) and becomes straight at Vmax from level 6 on. Vmax is derived
+    // from the hard ceiling (half a screen per second) so the fastest tile reaches it exactly and never exceeds it.
+    const TILE_BASE_SPAN=.20;       // fraction of the world width per second for a sweep=1 tile at level 1
+    const TILE_SWEEP_MAX=1.70;      // fastest patrol sweep; a sweep TILE_SWEEP_MAX tile at Vmax pace touches the ceiling
+    const TILE_MAX_SPAN=.50;        // hard ceiling: no tile may ever cross more than half the screen per second
+    const TILE_PACE_MAX=TILE_MAX_SPAN/(TILE_BASE_SPAN*TILE_SWEEP_MAX); // Vmax pace (≈1.47x) where the curve levels off
+    const TILE_VMAX_LEVEL=6;        // level at which the curve reaches Vmax; later levels stay flat (straight) at Vmax
+    const TILE_TURN_SPAN=.035;      // soft turnaround zone in front of each wall
+    const TRAIL_LEN=15;
+    const RENDER_TIERS=[1,.8,.64,.5]; // adaptive render-quality steps (frame-time driven)
+    const MIN_FRAME_MS=9.5;         // redraw cap: on 120Hz+ panels render alternate vsyncs (≈60-72fps, half the GPU load)
+    let renderTier=0, frameEma=16.7, slowFrames=0, lastQualityAt=0, renderedFrames=0;
     const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const rnd=(a,b)=>a+Math.random()*(b-a);
+    // Speed curve: pace grows every level from 1 to TILE_VMAX_LEVEL with a smooth quarter-sine ease-out
+    // (increments shrink each level: about +14%, +13%, +10%, +7%, +2%, horizontal tangent at the top)
+    // and is constant (straight) at Vmax afterwards.
+    function tilePaceAt(lv){
+      const t=clamp((lv-1)/(TILE_VMAX_LEVEL-1),0,1);
+      return 1+(TILE_PACE_MAX-1)*Math.sin(Math.PI/2*t);
+    }
 
     function updatePhysicsScale(){
       gapMin=Math.max(64,H/11);
@@ -179,21 +193,26 @@
     function init(){
       tiles=[]; score=0; points=0; level=1; camera=0; tilePace=1;
       const startY=H-58;
-      ball={x:W/2,y:startY-44,vx:0,vy:0,r:16,grounded:false,trail:[],boostJumps:0,platform:null,doomed:false};
+      const trail=[];for(let i=0;i<TRAIL_LEN;i++)trail.push({x:0,y:0,a:0});
+      ball={x:W/2,y:startY-44,vx:0,vy:0,r:16,grounded:false,trail,trailHead:0,boostJumps:0,platform:null};
       let x=W/2-70, y=startY;
-      tiles.push({x,y,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true});
+      tiles.push({x,y,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true,sprite:null});
       let prevX=x;
       const wf=clamp((W/400)*.6,1,1.5);       // wider tiles on wide screens, phone-sized tiles on phones
       const startOff=Math.min(150,W*.3);
       for(let i=1;i<=108;i++){
         y-=rnd(gapMin,gapMax);
-        const roll=Math.random(), kind=roll<.12?'purple':roll<.19?'red':'blue';
+        const roll=Math.random(); let kind=roll<.12?'purple':roll<.19?'red':'blue';
+        // The home tile is always blue; the second and third tiles are never red either. The first jump can
+        // only reach those two, and touching a red tile there would ghost the tiles below and drop the ball
+        // straight out of the run through no fault of the player.
+        if(i<=2&&kind==='red')kind='blue';
         const fast=Math.random()<.27;
         let w=fast?rnd(118,156)*wf:rnd(84,118)*wf;
         w=Math.round(w/4)*4;                   // quantized widths let tile sprites be cached
         const h=fast?18:16;
         x=clamp(prevX+rnd(-startOff,startOff),10,W-w-10); prevX=x;
-        tiles.push({x,y,w,h,index:i,hit:false,kind,disabled:false,fast,sweep:fast?rnd(1.5,1.9):rnd(.8,1.05),dir:Math.random()<.5?-1:1,dx:0,home:false});
+        tiles.push({x,y,w,h,index:i,hit:false,kind,disabled:false,fast,sweep:fast?rnd(1.45,TILE_SWEEP_MAX):rnd(.78,1.02),dir:Math.random()<.5?-1:1,dx:0,home:false,sprite:null});
       }
       updateHud();
     }
@@ -341,13 +360,17 @@
     /* ---------- actions ---------- */
     function notifyHost(){try{if(window.GlowstepAndroid)window.GlowstepAndroid.setPlaying(!!(running&&!paused));}catch(e){}}
     function jump(){
-      if(running&&!paused&&ball.grounded&&!ball.doomed){
+      if(running&&!paused&&ball.grounded){
         const boosted=ball.boostJumps>0; ball.vy=boosted?-boostJumpVel:-jumpVel; ball.grounded=false;
         ball.platform=null;
         if(boosted)ball.boostJumps--; updateHud(); jumpSound(boosted);
       }
     }
-    function begin(){init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop)}
+    function begin(){
+      if(renderTier!==0){renderTier=0;layoutWorld();}
+      frameEma=16.7;slowFrames=0;lastQualityAt=performance.now();
+      init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop);
+    }
     function end(win){running=false;clearTouchInput();hideTouchHint();notifyHost();stopMusic();overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';if(win)winSound();else loseSound();}
     function togglePause(){
       if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';clickSound(paused?330:440);notifyHost();
@@ -356,12 +379,35 @@
     }
 
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
-    function loop(now){if(!running||paused)return;let dt=Math.min(.032,(now-last)/1000||0);last=now;update(dt,now/1000);draw(now/1000);if(running)requestAnimationFrame(loop)}
+    function setRenderTier(t){
+      if(t===renderTier||t<0||t>=RENDER_TIERS.length)return;
+      renderTier=t;lastQualityAt=performance.now();slowFrames=0;
+      layoutWorld();     // rebuilds background/sprites at the new resolution; world geometry is unchanged
+    }
+    function loop(now){
+      if(!running||paused)return;
+      const raw=now-last;
+      // On displays faster than ~60Hz (120/144Hz phones) skip the in-between vsyncs so the game stays near
+      // 60fps: half the GPU/CPU work, less heat, and far more headroom while a screen recorder is running.
+      // `last` is not advanced when skipping, so the next rendered frame still receives the full elapsed time.
+      if(raw<MIN_FRAME_MS){requestAnimationFrame(loop);return;}
+      last=now; renderedFrames++;
+      const dt=Math.min(.032,raw/1000||0);
+      // Adaptive internal resolution: if frames stay slow for ~0.75s (low-end device, or the extra load of a
+      // screen recorder), step the render scale down so tiles keep gliding. A new run restores full quality.
+      if(raw>0&&raw<200){
+        frameEma+=(raw-frameEma)*.08;
+        if(renderTier<RENDER_TIERS.length-1){
+          if(frameEma>21){if(++slowFrames>=45&&now-lastQualityAt>1500)setRenderTier(renderTier+1);}
+          else slowFrames=0;
+        }
+      }
+      update(dt,now/1000);draw(now/1000);if(running)requestAnimationFrame(loop);
+    }
     function update(dt,t){
       const boosted=ball.boostJumps>0, accel=boosted?hAccel*1.3:hAccel, maxSpeed=boosted?hMax*1.25:hMax;
-      // Tile pace rises gently with the level (easing so a level-up never snaps the speed) and stays capped.
-      const paceTarget=Math.min(TILE_LEVEL_CAP,1+(level-1)*TILE_LEVEL_GROWTH);
-      tilePace+=(paceTarget-tilePace)*Math.min(1,dt*2.5);
+      // Tile pace follows the level curve and eases toward it, so every level speeds up without snapping.
+      tilePace+=(tilePaceAt(level)-tilePace)*Math.min(1,dt*2.5);
       const turnZone=W*TILE_TURN_SPAN;
       // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the
       // walls and reflect any leftover travel in the same frame, so motion glides instead of snapping.
@@ -391,32 +437,38 @@
       const prevBottom=ball.y+ball.r;
       ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
       const bottom=ball.y+ball.r;
-      if(!ball.doomed){
-        for(const p of tiles){
-          const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
-          if(p.disabled||ball.vy<0||!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
-          if(p.kind==='red'){
-            // Trapdoor: a red tile never supports the ball. It disappears together with the four tiles
-            // below it (the ghost effect), and the ball falls straight through and out of the run.
-            for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true;
-            ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0); ball.doomed=true;
-            redLandSound();
-            continue;
-          }
-          ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true;
-          if(ball.platform!==p.index){
-            ball.platform=p.index;
-            if(!p.hit){p.hit=true; score=Math.max(score,p.index); points+=10;}
-            if(p.kind==='purple'){points+=50; ball.boostJumps=3; purpleLandSound();}
-            else blueLandSound(p.index);
-            updateHud(); if(score>=100){end(true);return;}
-          }
-          break;
+      for(const p of tiles){
+        const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
+        if(p.disabled||ball.vy<0||!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
+        if(p.kind==='red'){
+          // Trapdoor: a red tile never holds the ball. It vanishes together with the four tiles beneath it
+          // (five ghost tiles in total); any tiles further down that are still glowing can catch the ball.
+          for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true;
+          ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0);
+          redLandSound();
+          continue;
         }
+        ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true;
+        if(ball.platform!==p.index){
+          ball.platform=p.index;
+          if(!p.hit){p.hit=true;p.sprite=null;score=Math.max(score,p.index);points+=10;}
+          if(p.kind==='purple'){points+=50; ball.boostJumps=3; purpleLandSound();}
+          else blueLandSound(p.index);
+          updateHud(); if(score>=100){end(true);return;}
+        }
+        break;
       }
       if(!ball.grounded)ball.platform=null;
-      ball.trail.push({x:ball.x,y:ball.y,a:1});if(ball.trail.length>15)ball.trail.shift();ball.trail.forEach(q=>q.a-=dt*3);
-      const target=Math.min(0,ball.y-H*.58);camera+=(target-camera)*Math.min(1,dt*4); if(ball.y-camera>H+70)end(false);
+      const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
+      const nq=tr[ball.trailHead];nq.x=ball.x;nq.y=ball.y;nq.a=1;ball.trailHead=(ball.trailHead+1)%TRAIL_LEN;
+      // The camera trails gently on climbs and hops so jumps read as height, but snaps to a faster follow
+      // once a falling ball sinks past 70% of the screen. A ball dropping through the five ghosted tiles
+      // after a red tile therefore stays in view and meets any still-glowing tile below on-screen (around
+      // three-quarters height), while a ball with nothing left to catch it leaves the bottom edge (H+34)
+      // almost at once and the run ends.
+      const target=Math.min(0,ball.y-H*.58);
+      camera+=(target-camera)*Math.min(1,dt*((ball.y-camera)>H*.70?12:4));
+      if(ball.y-camera>H+34)end(false);
     }
 
     /* ---------- rendering: pre-rendered sprites & cached background ---------- */
@@ -466,10 +518,11 @@
       tc.fillStyle=tg; tc.fillRect(-TRAIL_HALF,-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);
 
       tileSprites.clear();
+      if(tiles)for(const p of tiles)p.sprite=null;
     }
     function roundedTile(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.lineTo(x+w-r,y);g.quadraticCurveTo(x+w,y,x+w,y+r);g.lineTo(x+w,y+h-r);g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);g.lineTo(x+r,y+h);g.quadraticCurveTo(x,y+h,x,y+h-r);g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);g.closePath()}
     function getTileSprite(p){
-      const key=p.kind+'|'+(p.fast?1:0)+'|'+(p.hit?1:0)+'|'+(p.disabled?1:0)+'|'+p.w+'|'+p.h;
+      const key=p.kind+'|'+(p.fast?1:0)+'|'+(p.hit?1:0)+'|'+p.w+'|'+p.h;
       let s=tileSprites.get(key); if(s)return s;
       const cw=Math.ceil((p.w+TILE_PAD*2)*resScale), ch=Math.ceil((p.h+TILE_PAD*2)*resScale);
       const c=makeLayer(cw,ch); const g=c.getContext('2d');
@@ -485,7 +538,8 @@
       for(let sx=16;sx<p.w-8;sx+=13){g.beginPath();g.moveTo(sx,8);g.lineTo(sx+6,14);g.stroke()}
       g.restore();
       s={canvas:c};
-      if(tileSprites.size>=72){const first=tileSprites.keys().next().value; tileSprites.delete(first);}
+      // Generous cache so a full 100-tile run never evicts and re-rasterises (shadow-blurred) sprites mid-play.
+      if(tileSprites.size>=164){const first=tileSprites.keys().next().value; tileSprites.delete(first);}
       tileSprites.set(key,s); return s;
     }
     function draw(t){
@@ -498,10 +552,11 @@
         if(p.disabled){
           ctx.save(); ctx.globalAlpha=.13; ctx.fillStyle='#8b9ab5'; roundedTile(ctx,p.x,y,p.w,p.h,8); ctx.fill(); ctx.restore(); continue;
         }
-        const s=getTileSprite(p); ctx.drawImage(s.canvas,p.x-TILE_PAD,y-TILE_PAD,(p.w+TILE_PAD*2),(p.h+TILE_PAD*2));
+        const s=p.sprite||(p.sprite=getTileSprite(p)); ctx.drawImage(s.canvas,p.x-TILE_PAD,y-TILE_PAD,(p.w+TILE_PAD*2),(p.h+TILE_PAD*2));
       }
       if(trailSprite){
-        for(const q of ball.trail){const a=Math.max(0,q.a); if(a<=0)continue; ctx.globalAlpha=a*.2; ctx.drawImage(trailSprite,q.x-TRAIL_HALF,q.y-camera-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);}
+        const tr=ball.trail;
+        for(let i=0;i<TRAIL_LEN;i++){const q=tr[i]; if(q.a<=0)continue; ctx.globalAlpha=q.a*.2; ctx.drawImage(trailSprite,q.x-TRAIL_HALF,q.y-camera-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);}
         ctx.globalAlpha=1;
       }
       if(ballSprite)ctx.drawImage(ballSprite,ball.x-BALL_HALF,ball.y-camera-BALL_HALF,BALL_HALF*2,BALL_HALF*2);
@@ -519,7 +574,9 @@
     function layoutWorld(){
       const cw=canvas.clientWidth||window.innerWidth, ch=canvas.clientHeight||Math.max(240,(window.innerHeight||0)-180);
       if(!cw||!ch)return false;
-      const dpr=Math.min(window.devicePixelRatio||1,3,2400/Math.max(1,cw),2600/Math.max(1,ch));   // crisp high-DPI backing store, capped for stable frame rate and texture limits
+      // Crisp high-DPI backing store, capped at 2x (and at the maximum canvas texture size) for a stable fill
+      // rate, then scaled by the adaptive render tier so recording / low-end devices can keep 60fps.
+      const dpr=Math.min(window.devicePixelRatio||1, 2, 2400/Math.max(1,cw), 2600/Math.max(1,ch))*RENDER_TIERS[renderTier];
       let u;
       if(isNative){
         // Keep a 400x540 minimum logical design space, then reveal more world on taller/larger screens.
@@ -544,7 +601,7 @@
     }
     let resizeQueued=false;
     function handleResize(){
-      resizeQueued=false;
+      resizeQueued=false;slowFrames=0;
       if(!isNative)fitLayout();
       const worldChanged=layoutWorld();
       if(worldChanged&&tiles){
@@ -568,7 +625,7 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,doomed:!!ball.doomed,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,resScale,canvasW:canvas.width,canvasH:canvas.height,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
+      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
     };
 
     /* ---------- input ---------- */
