@@ -6,7 +6,7 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.4 (5), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.5 (6), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
@@ -22,15 +22,27 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   controls work in either mode. Settings sound toggle, Android Back button pauses an active run, losing
   window focus or switching apps pauses the run
 - Performance: canvas backing store rendered at device pixel ratio capped at 2×, cached background /
-  ball / trail / tile sprites rebuilt only on resize or quality change, allocation-free
+  ball / trail / tile sprites rebuilt only on resize or quality change, allocation-free indexed
   `requestAnimationFrame` loop, no `backdrop-filter` blur over the canvas, desynchronized opaque canvas.
-  Adaptive quality: sustained slow frames (low-end device or screen recording) step the internal render
-  scale down 1 → 0.8 → 0.64 → 0.5 and a new run restores full quality; on displays above ~60 Hz only
-  alternate vsyncs are rendered so the game runs near 60 fps at half the GPU load.
+  Adaptive quality: frames averaging over 19.5 ms (low-end device or screen recording) step the internal
+  render scale down 1 → 0.8 → 0.64 → 0.5 after ~0.4 s of slow frames (0.8 s cooldown between steps) and a
+  new run restores full quality; tile sprites are prewarmed in idle time for both normal and hit states so
+  no shadow-blurred canvas is rasterised mid-jump. Touch steering caches the canvas rectangle, so dragging
+  never forces a layout/style flush per touch sample, with a 10 px release hysteresis on the 16 px drag
+  threshold. On displays above ~60 Hz only alternate vsyncs are rendered so the game runs near 60 fps at
+  half the GPU load.
+- Audio: the soundtrack is scheduled about 0.9 s ahead of the audio clock on a 120 ms timer; if the main
+  thread stalls past the lookahead it skips to the next beat instead of scheduling missed notes in the past.
+  Each play/resume session gets a fresh gain + echo bus (the old one fades out and disconnects), finished
+  voices disconnect their nodes, and the master bus runs through a gentle DynamicsCompressor limiter so
+  overlapping pads/effects do not clip into crackle/static.
 - Gameplay: per-level tile pace follows a concave curve from 1× to Vmax (≈1.47×) at level 6 and stays
   straight at Vmax through level 10; Vmax equals the hard ceiling of half the screen width per second.
   Red tiles never hold the ball and ghost themselves plus the four tiles below (five in total); still-glowing
-  tiles below catch the ball, and the home tile plus the next two tiles are never red on a new run.
+  tiles below catch the ball, and the home tile plus the next two tiles are never red on a new run. Ghosting
+  is temporary: each ghosted tile relights in its normal state once the ball has fallen completely below it,
+  so after a catch the whole block is climbable again; the triggered red tile is spent and relights as a
+  normal blue tile that scores when crossed later.
 
 ## Build
 
@@ -40,7 +52,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.4 -VersionCode 5
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.5 -VersionCode 6
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web
