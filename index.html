@@ -143,8 +143,8 @@
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound');
     const shell=document.querySelector('.shell'), root=document.documentElement;
     const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint'), touchFb=document.querySelector('#touchFb');
-    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus, sfxBus, sfxEcho, musicEcho, musicTimer=null, musicNext=0, musicStep=0, held={left:false,right:false};
-    let controlsMode='touch', hintTimer=null;
+    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicNext=0, musicStep=0, held={left:false,right:false};
+    let controlsMode='touch', hintTimer=null, canvasRect=null;
     const touchHeld={left:false,right:false}, activePointers=new Map();
 
     /* ---------- responsive world + physics scale ---------- */
@@ -162,6 +162,7 @@
     const TRAIL_LEN=15;
     const RENDER_TIERS=[1,.8,.64,.5]; // adaptive render-quality steps (frame-time driven)
     const MIN_FRAME_MS=9.5;         // redraw cap: on 120Hz+ panels render alternate vsyncs (≈60-72fps, half the GPU load)
+    const SLOW_FRAME_MS=19.5, SLOW_FRAME_LIMIT=24, QUALITY_COOLDOWN_MS=800; // drop render scale after ~0.4s of slow frames
     let renderTier=0, frameEma=16.7, slowFrames=0, lastQualityAt=0, renderedFrames=0;
     const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const rnd=(a,b)=>a+Math.random()*(b-a);
@@ -233,20 +234,27 @@
         if(!audio){
           const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return null;
           audio=new AC();
-          master=audio.createGain(); master.gain.value=.85; master.connect(audio.destination);
-          musicBus=audio.createGain(); musicBus.gain.value=.55; musicBus.connect(master);
+          master=audio.createGain(); master.gain.value=.82;
+          // A gentle limiter catches overlapping pad + sfx peaks before they clip on the output, which is heard as
+          // crackle/static on phone speakers. Older WebViews without it simply connect straight to the destination.
+          if(typeof audio.createDynamicsCompressor==='function'){
+            const comp=audio.createDynamicsCompressor();
+            comp.threshold.value=-14; comp.knee.value=16; comp.ratio.value=6; comp.attack.value=.003; comp.release.value=.22;
+            master.connect(comp); comp.connect(audio.destination);
+          }else master.connect(audio.destination);
           sfxBus=audio.createGain(); sfxBus.gain.value=1; sfxBus.connect(master);
           sfxEcho=makeEcho(sfxBus,.3,.22,.3);
-          musicEcho=makeEcho(musicBus,.38,.26,.28);
         }
-        if(audio.state==='suspended')audio.resume();
+        if(audio.state==='suspended'){const p=audio.resume(); if(p&&typeof p.catch==='function')p.catch(()=>{});}
         return audio;
       }catch(e){return null}
     }
-    // Low-level soft voice scheduled at an absolute AudioContext time.
+    // Low-level soft voice scheduled at an absolute AudioContext time. Nodes are disconnected as soon as the voice
+    // ends so a long session does not leave a growing audio graph behind (a source of crackle after a few minutes).
     function voice(freq,start,dur,vol,type,opts){
-      if(!audio)return;
-      const a=audio, o=a.createOscillator(), g=a.createGain();
+      opts=opts||{};
+      const out=opts.dest||sfxBus; if(!audio||!out)return;
+      const a=audio, o=a.createOscillator(), g=a.createGain(); let s=null;
       o.type=type||'sine'; o.frequency.setValueAtTime(freq,start);
       if(opts.glideTo)o.frequency.exponentialRampToValueAtTime(Math.max(20,opts.glideTo),start+dur);
       const attack=Math.min(opts.attack||.012,dur*.5);
@@ -254,9 +262,9 @@
       g.gain.exponentialRampToValueAtTime(Math.max(.0002,vol),start+attack);
       g.gain.exponentialRampToValueAtTime(.0001,start+dur);
       o.connect(g);
-      const out=opts.dest||sfxBus; if(!out)return;
       g.connect(out);
-      if(opts.echoNode){const s=a.createGain();s.gain.value=opts.echoAmt||.3;g.connect(s);s.connect(opts.echoNode);}
+      if(opts.echoNode){s=a.createGain();s.gain.value=opts.echoAmt||.3;g.connect(s);s.connect(opts.echoNode);}
+      o.onended=function(){try{o.disconnect();g.disconnect();if(s)s.disconnect();}catch(_){}};
       o.start(start); o.stop(start+dur+.08);
     }
     function sfx(freq,dur,vol,type,opts){
@@ -264,7 +272,7 @@
       voice(freq,a.currentTime+(opts.when||0),dur,vol,type||'sine',{attack:opts.attack,glideTo:opts.glideTo,echoNode:opts.echo?sfxEcho:null,echoAmt:opts.echoAmt,dest:sfxBus});
     }
     function music(freq,start,dur,vol,type,opts){
-      opts=opts||{}; if(!sound||!audio)return;
+      opts=opts||{}; if(!sound||!audio||!musicBus)return;
       voice(freq,start,dur,vol,type||'sine',{attack:opts.attack||.04,echoNode:opts.echo?musicEcho:null,echoAmt:opts.echoAmt,dest:musicBus});
     }
     const mtof=m=>440*Math.pow(2,(m-69)/12);
@@ -280,7 +288,7 @@
       [76,0,73,74,76,0,69,0]
     ];
     function schedulePad(notes,when,dur){
-      if(!audio)return; const a=audio;
+      if(!audio||!musicBus)return; const a=audio;
       const g=a.createGain(), peak=.095, attack=1.05, release=1.7;
       g.gain.setValueAtTime(.0001,when);
       g.gain.linearRampToValueAtTime(peak,when+attack);
@@ -289,12 +297,14 @@
       const filt=a.createBiquadFilter(); filt.type='lowpass'; filt.Q.value=.5;
       filt.frequency.setValueAtTime(560,when); filt.frequency.linearRampToValueAtTime(980,when+dur*.55);
       g.connect(filt); filt.connect(musicBus);
+      let cleaned=false; const cleanup=function(){if(cleaned)return;cleaned=true;try{filt.disconnect();g.disconnect();}catch(_){}};
       notes.forEach((m,i)=>{
         const f=mtof(m);
         const o=a.createOscillator(); o.type='sine'; o.frequency.value=f; o.detune.value=(i%2?-4:4);
         const og=a.createGain(); og.gain.value=.3; o.connect(og); og.connect(g); o.start(when); o.stop(when+dur+release+.2);
         const o2=a.createOscillator(); o2.type='triangle'; o2.frequency.value=f; o2.detune.value=3;
         const g2=a.createGain(); g2.gain.value=.07; o2.connect(g2); g2.connect(g); o2.start(when); o2.stop(when+dur+release+.2);
+        if(i===0)o.onended=cleanup;   // every pad voice ends at the same time, so one cleanup releases the group
       });
     }
     function scheduleStep(step,when){
@@ -316,20 +326,45 @@
         music(mtof(n),when,1.4,.022,'sine',{attack:.06,echo:true,echoAmt:.5});
       }
     }
+    // Each play session gets its own gain + echo bus. Pausing/resuming fades the old bus out and starts a clean
+    // one, so notes already queued ahead of a pause can never overlap the resumed soundtrack.
+    function makeMusicSession(){
+      const a=audio, bus=a.createGain(); bus.gain.value=1; bus.connect(master);
+      const d=a.createDelay(1.5), f=a.createGain(), w=a.createGain();
+      d.delayTime.value=.38; f.gain.value=.26; w.gain.value=.28;
+      d.connect(f); f.connect(d); d.connect(w); w.connect(bus);
+      musicBus=bus; musicEcho=d;
+      musicKill=function(){try{bus.disconnect();d.disconnect();f.disconnect();w.disconnect();}catch(_){}};
+    }
+    const MUSIC_LOOKAHEAD=.9;       // schedule music far ahead so a stalled main thread cannot starve the audio thread
+    const MUSIC_TICK_MS=120;        // ...while the timer itself runs only a few times per second
     function startMusic(){
-      if(!sound)return; const a=ensureAudio(); if(!a||musicTimer)return;
-      const t=a.currentTime;
-      musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(.55,t,.1);
-      musicNext=Math.max(musicNext,t+.06);
+      if(!sound)return; const a=ensureAudio(); if(!a||musicTimer||!master)return;
+      makeMusicSession();
+      musicNext=a.currentTime+.08;
       const tick=()=>{
-        if(!running||paused||!sound||!audio)return;
-        while(musicNext<audio.currentTime+.22){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;}
+        if(!running||paused||!sound||!audio||!musicBus)return;
+        const now=audio.currentTime;
+        // If the main thread stalled past the whole lookahead, skip to the next beat instead of scheduling several
+        // notes in the past (which plays them all at once as a garbled burst and knocks the soundtrack off-grid).
+        if(musicNext<now-.04){
+          const skip=Math.ceil((now+.06-musicNext)/STEP);
+          musicStep+=skip; musicNext+=skip*STEP;
+        }
+        while(musicNext<now+MUSIC_LOOKAHEAD){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;}
       };
-      musicTimer=setInterval(tick,50); tick();
+      musicTimer=setInterval(tick,MUSIC_TICK_MS); tick();
     }
     function stopMusic(){
       if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
-      if(audio&&musicBus){const t=audio.currentTime;musicBus.gain.cancelScheduledValues(t);musicBus.gain.setTargetAtTime(0,t,.07);}
+      if(audio&&musicBus){
+        const t=audio.currentTime, old=musicBus, kill=musicKill, g=old.gain;
+        musicBus=null; musicEcho=null; musicKill=null;
+        try{
+          g.cancelScheduledValues(t); g.setValueAtTime(Math.max(.0001,g.value||1),t); g.linearRampToValueAtTime(.0001,t+.06);
+          if(kill)setTimeout(function(){kill();},1200);
+        }catch(_){}
+      }
     }
     function startSound(){sfx(392,.22,.06,'sine',{echo:true,echoAmt:.25});sfx(587.33,.32,.05,'sine',{when:.09,echo:true,echoAmt:.3});}
     function jumpSound(boosted){
@@ -369,7 +404,7 @@
     function begin(){
       if(renderTier!==0){renderTier=0;layoutWorld();}
       frameEma=16.7;slowFrames=0;lastQualityAt=performance.now();
-      init();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop);
+      init();prewarmTileSprites();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop);
     }
     function end(win){running=false;clearTouchInput();hideTouchHint();notifyHost();stopMusic();overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';if(win)winSound();else loseSound();}
     function togglePause(){
@@ -383,6 +418,7 @@
       if(t===renderTier||t<0||t>=RENDER_TIERS.length)return;
       renderTier=t;lastQualityAt=performance.now();slowFrames=0;
       layoutWorld();     // rebuilds background/sprites at the new resolution; world geometry is unchanged
+      prewarmTileSprites();
     }
     function loop(now){
       if(!running||paused)return;
@@ -396,9 +432,9 @@
       // Adaptive internal resolution: if frames stay slow for ~0.75s (low-end device, or the extra load of a
       // screen recorder), step the render scale down so tiles keep gliding. A new run restores full quality.
       if(raw>0&&raw<200){
-        frameEma+=(raw-frameEma)*.08;
+        frameEma+=(raw-frameEma)*.1;
         if(renderTier<RENDER_TIERS.length-1){
-          if(frameEma>21){if(++slowFrames>=45&&now-lastQualityAt>1500)setRenderTier(renderTier+1);}
+          if(frameEma>SLOW_FRAME_MS){if(++slowFrames>=SLOW_FRAME_LIMIT&&now-lastQualityAt>QUALITY_COOLDOWN_MS)setRenderTier(renderTier+1);}
           else slowFrames=0;
         }
       }
@@ -411,7 +447,8 @@
       const turnZone=W*TILE_TURN_SPAN;
       // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the
       // walls and reflect any leftover travel in the same frame, so motion glides instead of snapping.
-      for(const p of tiles){
+      for(let ti=0;ti<tiles.length;ti++){
+        const p=tiles[ti];
         if(p.home){p.dx=0;continue;}
         const before=p.x, min=10, max=W-p.w-10;
         let speed=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
@@ -437,13 +474,16 @@
       const prevBottom=ball.y+ball.r;
       ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
       const bottom=ball.y+ball.r;
-      for(const p of tiles){
+      for(let ti=0;ti<tiles.length;ti++){
+        const p=tiles[ti];
         const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
         if(p.disabled||ball.vy<0||!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
         if(p.kind==='red'){
           // Trapdoor: a red tile never holds the ball. It vanishes together with the four tiles beneath it
           // (five ghost tiles in total); any tiles further down that are still glowing can catch the ball.
-          for(const old of tiles)if(old.index>=p.index-4&&old.index<=p.index)old.disabled=true;
+          // The trap is spent once triggered: when it relights after the fall it is a normal, solid blue tile.
+          p.kind='blue'; p.sprite=null;
+          for(let j=Math.max(0,p.index-4);j<=p.index&&j<tiles.length;j++)tiles[j].disabled=true;
           ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0);
           redLandSound();
           continue;
@@ -457,6 +497,14 @@
           updateHud(); if(score>=100){end(true);return;}
         }
         break;
+      }
+      // Ghosting only lasts while the ball is falling through the block. As soon as the ball has dropped completely
+      // below a ghosted tile it relights in its normal state; once the ball is caught below, the whole block is
+      // normal again and the player can climb back up through it (the spent red tile is blue by then).
+      const ballTop=ball.y-ball.r;
+      for(let ti=0;ti<tiles.length;ti++){
+        const p=tiles[ti];
+        if(p.disabled&&ballTop>p.y+p.h+1)p.disabled=false;
       }
       if(!ball.grounded)ball.platform=null;
       const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
@@ -472,7 +520,7 @@
     }
 
     /* ---------- rendering: pre-rendered sprites & cached background ---------- */
-    let bgLayer=null, ballSprite=null, trailSprite=null;
+    let bgLayer=null, ballSprite=null, trailSprite=null, prewarmGen=0, prewarmId=null;
     const tileSprites=new Map();
     const TILE_PAD=30, BALL_HALF=64, TRAIL_HALF=18;
 
@@ -517,12 +565,43 @@
       tg.addColorStop(0,'rgba(120,240,255,.95)'); tg.addColorStop(.35,'rgba(36,207,255,.55)'); tg.addColorStop(1,'rgba(36,207,255,0)');
       tc.fillStyle=tg; tc.fillRect(-TRAIL_HALF,-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);
 
+      cancelTilePrewarm();
       tileSprites.clear();
       if(tiles)for(const p of tiles)p.sprite=null;
     }
     function roundedTile(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.lineTo(x+w-r,y);g.quadraticCurveTo(x+w,y,x+w,y+r);g.lineTo(x+w,y+h-r);g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);g.lineTo(x+r,y+h);g.quadraticCurveTo(x,y+h,x,y+h-r);g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);g.closePath()}
+    function tileSpriteKey(kind,fast,hit,w,h){return kind+'|'+(fast?1:0)+'|'+(hit?1:0)+'|'+w+'|'+h;}
+    // Build shadow-blurred tile sprites in idle slices while the title card / pause overlay is up (and in spare
+    // frame budget during play) so a new tile entering the screen or a tile's first hit never hitches the run.
+    function cancelTilePrewarm(){
+      prewarmGen++;
+      if(prewarmId!==null&&typeof cancelIdleCallback==='function'){try{cancelIdleCallback(prewarmId);}catch(_){}}
+      prewarmId=null;
+    }
+    function prewarmTileSprites(){
+      cancelTilePrewarm();
+      if(typeof requestIdleCallback!=='function'||!tiles)return;
+      const gen=prewarmGen, list=[], seen=new Set();
+      const add=function(kind,fast,hit,w,h){const k=tileSpriteKey(kind,fast,hit,w,h);if(!seen.has(k)){seen.add(k);list.push([kind,fast,hit,w,h]);}};
+      for(let i=0;i<tiles.length;i++){
+        const p=tiles[i];
+        add(p.kind,p.fast,false,p.w,p.h);
+        if(p.kind==='red')add('blue',p.fast,false,p.w,p.h); // a spent red tile relights as a normal blue tile
+        else add(p.kind,p.fast,true,p.w,p.h);
+      }
+      let idx=0;
+      const step=function(deadline){
+        prewarmId=null; if(gen!==prewarmGen||!tiles)return;
+        let built=0;
+        while(idx<list.length&&built<6&&(built===0||!deadline||deadline.timeRemaining()>4)){
+          const q=list[idx++]; getTileSprite({kind:q[0],fast:q[1],hit:q[2],w:q[3],h:q[4]}); built++;
+        }
+        if(gen===prewarmGen&&idx<list.length)prewarmId=requestIdleCallback(step,{timeout:500});
+      };
+      prewarmId=requestIdleCallback(step,{timeout:500});
+    }
     function getTileSprite(p){
-      const key=p.kind+'|'+(p.fast?1:0)+'|'+(p.hit?1:0)+'|'+p.w+'|'+p.h;
+      const key=tileSpriteKey(p.kind,p.fast,p.hit,p.w,p.h);
       let s=tileSprites.get(key); if(s)return s;
       const cw=Math.ceil((p.w+TILE_PAD*2)*resScale), ch=Math.ceil((p.h+TILE_PAD*2)*resScale);
       const c=makeLayer(cw,ch); const g=c.getContext('2d');
@@ -547,8 +626,9 @@
       ctx.setTransform(1,0,0,1,0,0);
       if(bgLayer)ctx.drawImage(bgLayer,0,0);
       ctx.setTransform(resScale,0,0,resScale,0,0);
-      for(const p of tiles){
-        let y=p.y-camera;if(y<-40||y>H+40)continue;
+      for(let ti=0;ti<tiles.length;ti++){
+        const p=tiles[ti];
+        const y=p.y-camera;if(y<-40||y>H+40)continue;
         if(p.disabled){
           ctx.save(); ctx.globalAlpha=.13; ctx.fillStyle='#8b9ab5'; roundedTile(ctx,p.x,y,p.w,p.h,8); ctx.fill(); ctx.restore(); continue;
         }
@@ -609,6 +689,8 @@
         init();
         last=performance.now();
       }
+      canvasRect=null;
+      if(tiles)prewarmTileSprites();
       if(!running||paused)draw(performance.now()/1000);
     }
     function scheduleResize(){
@@ -719,8 +801,12 @@
     // A release only counts as a tap when it was brief: holding a side longer than this is movement only,
     // so letting go after steering never causes an accidental jump. A horizontal drag past STEER_DRAG
     // switches steering to the drag direction; returning to the start point restores the resting side.
-    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=16;
-    function canvasPoint(clientX,clientY){const r=canvas.getBoundingClientRect();return {x:clientX-r.left,y:clientY-r.top,w:r.width};}
+    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=16, STEER_RELEASE=10;
+    // The canvas rect is cached: pointermove must never force a layout/style flush (steering feedback writes to CSS
+    // data attributes, which would otherwise make every drag sample re-layout the page). It is refreshed when a
+    // touch starts and invalidated on resize / rotation.
+    function refreshCanvasRect(){canvasRect=canvas.getBoundingClientRect();return canvasRect;}
+    function canvasPoint(clientX,clientY){const r=canvasRect||refreshCanvasRect();return {x:clientX-r.left,y:clientY-r.top,w:r.width};}
     function syncTouchHeld(){
       let l=false,r=false;
       for(const p of activePointers.values()){if(p.side==='left')l=true;else if(p.side==='right')r=true;}
@@ -731,6 +817,7 @@
     }
     function touchDown(id,clientX,clientY){
       if(controlsMode!=='touch'||!running||paused)return;
+      refreshCanvasRect();
       const pos=canvasPoint(clientX,clientY);
       const jumpFinger=activePointers.size>0;
       const rest=jumpFinger?'none':(pos.x<pos.w/2?'left':'right');
@@ -740,12 +827,18 @@
     }
     function touchMove(id,clientX,clientY){
       const rec=activePointers.get(id);if(!rec)return;
-      const pos=canvasPoint(clientX,clientY);
-      rec.x=pos.x;rec.y=pos.y;
-      const dx=pos.x-rec.startX;
-      const side=dx>STEER_DRAG?'right':dx<-STEER_DRAG?'left':rec.rest;
+      const r=canvasRect||refreshCanvasRect();
+      const x=clientX-r.left, y=clientY-r.top;
+      rec.x=x;rec.y=y;
+      const dx=x-rec.startX;
+      // Small hysteresis around the steering threshold stops the direction flickering (and re-toggling the edge
+      // feedback) when the thumb hovers at the boundary while dragging.
+      let side=rec.side;
+      if(side==='right'){if(dx<STEER_RELEASE)side=dx<-STEER_DRAG?'left':rec.rest;}
+      else if(side==='left'){if(dx>-STEER_RELEASE)side=dx>STEER_DRAG?'right':rec.rest;}
+      else side=dx>STEER_DRAG?'right':dx<-STEER_DRAG?'left':rec.rest;
       if(side!==rec.side){rec.side=side;syncTouchHeld();}
-      if(!rec.jumped&&rec.startY-pos.y>SWIPE_UP_DIST){rec.jumped=true;jump();}
+      if(!rec.jumped&&rec.startY-y>SWIPE_UP_DIST){rec.jumped=true;jump();}
     }
     function touchUp(id,clientX,clientY,cancelled){
       const rec=activePointers.get(id);if(!rec)return;
@@ -781,7 +874,7 @@
     /* ---------- boot ---------- */
     if(!isNative)fitLayout();
     layoutWorld();
-    init(); draw(0);
+    init(); prewarmTileSprites(); draw(0);
   })();
     if('serviceWorker' in navigator && !/[?&]native\b/.test(location.search) && !window.GlowstepAndroid) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));
   </script>
