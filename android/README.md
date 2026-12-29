@@ -6,8 +6,11 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.5 (6), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.6 (7), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
+- Build state: the bundled assets in `app/src/main/assets/www/` and the checked-in `outputs/Glowstep.apk`
+  (1.0.6, code 7) both carry the latest web build (checkpoints, combo, level variety, smoother touch, lag
+  fixes). The APK is signed with the same release key as 1.0.5, so it upgrades in place.
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
 - Controls: the start / pause card offers a **Controls** choice before starting — **Touch** (default) or
@@ -15,12 +18,14 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   first). Touch mode hides the button bar so the game fills the whole screen: hold the left or right half
   of the game surface to move, drag or swipe sideways to steer in the drag direction (the drag overrides
   the starting half), tap quickly or swipe up to jump, and a second finger tapping anywhere jumps without
-  changing direction (dragging that finger sideways steers too). The active side edge and arrow light up
-  while steering. On Android 10+ the bottom corners along both side edges are excluded from system
-  back-gestures so a thumb resting near the screen edge steers the game instead of leaving or pausing it.
-  Buttons mode shows the large on-screen Left / JUMP / Right buttons (multi-touch); desktop keyboard
-  controls work in either mode. Settings sound toggle, Android Back button pauses an active run, losing
-  window focus or switching apps pauses the run
+  changing direction (dragging that finger sideways steers too). Steering uses a 14 px drag threshold with
+  9 px release hysteresis, reverses faster than it accelerates, and buffers jumps for 0.14 s (0.10 s coyote
+  time); the text hint's side pill highlights while steering, and the old small white/edge arrows are
+  removed. On Android 10+ the bottom corners along both side edges are excluded from system back-gestures
+  so a thumb resting near the screen edge steers the game instead of leaving or pausing it. Buttons mode
+  shows the large on-screen Left / JUMP / Right buttons (multi-touch); desktop keyboard controls work in
+  either mode. Settings has Sound, Effects (shake/particles) and Controls toggles; Android Back button pauses
+  an active run, and losing window focus or switching apps pauses the run.
 - Performance: canvas backing store rendered at device pixel ratio capped at 2×, cached background /
   ball / trail / tile sprites rebuilt only on resize or quality change, allocation-free indexed
   `requestAnimationFrame` loop, no `backdrop-filter` blur over the canvas, desynchronized opaque canvas.
@@ -28,21 +33,35 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   render scale down 1 → 0.8 → 0.64 → 0.5 after ~0.4 s of slow frames (0.8 s cooldown between steps) and a
   new run restores full quality; tile sprites are prewarmed in idle time for both normal and hit states so
   no shadow-blurred canvas is rasterised mid-jump. Touch steering caches the canvas rectangle, so dragging
-  never forces a layout/style flush per touch sample, with a 10 px release hysteresis on the 16 px drag
-  threshold. On displays above ~60 Hz only alternate vsyncs are rendered so the game runs near 60 fps at
-  half the GPU load.
-- Audio: the soundtrack is scheduled about 0.9 s ahead of the audio clock on a 120 ms timer; if the main
-  thread stalls past the lookahead it skips to the next beat instead of scheduling missed notes in the past.
-  Each play/resume session gets a fresh gain + echo bus (the old one fades out and disconnects), finished
-  voices disconnect their nodes, and the master bus runs through a gentle DynamicsCompressor limiter so
-  overlapping pads/effects do not clip into crackle/static.
+  never forces a layout/style flush per touch sample. On displays above ~60 Hz only alternate vsyncs are
+  rendered so the game runs near 60 fps at half the GPU load. The animation loop is single-flight: pause,
+  loss and restart cancel any queued frame and every (re)start cancels a pending one before requesting a new
+  frame, so rapid pause/resume or holding P cannot stack loops into a slowdown; key auto-repeat on P is
+  ignored.
+- Audio: the soundtrack is scheduled 2.0 s ahead of the audio clock on a 150 ms timer, with an extra pump
+  from the frame loop at most ~10×/s; if the main thread stalls past the lookahead it skips to the next beat
+  instead of scheduling missed notes in the past. Each play/resume session gets a fresh gain + echo bus (the
+  old one fades out and disconnects), finished voices disconnect their nodes, a `statechange` listener
+  restarts the scheduler if the audio context resumes, and the master bus runs through a high-threshold
+  gentle DynamicsCompressor limiter so overlapping pads/effects do not clip or duck the music.
 - Gameplay: per-level tile pace follows a concave curve from 1× to Vmax (≈1.47×) at level 6 and stays
   straight at Vmax through level 10; Vmax equals the hard ceiling of half the screen width per second.
-  Red tiles never hold the ball and ghost themselves plus the four tiles below (five in total); still-glowing
-  tiles below catch the ball, and the home tile plus the next two tiles are never red on a new run. Ghosting
-  is temporary: each ghosted tile relights in its normal state once the ball has fallen completely below it,
-  so after a catch the whole block is climbable again; the triggered red tile is spent and relights as a
-  normal blue tile that scores when crossed later.
+  Level styles then vary tile width, colour odds, fast odds, sweep, sideways offset and gap spread: level 1
+  is a gentle start (wide, slow, no reds), level 7 narrow lanes, level 8 red alert with fair red pairs at
+  73/74 and 79/80, level 9 purple calm (guaranteed purples at 83/86/89, no late reds), level 10 final push
+  (red pairs at 93/94 and 99/100). Every red tile is generated with a solid bypass tile one step above it
+  and reds are spaced at least six indices apart. Red tiles never hold the ball and ghost themselves plus
+  the four tiles below (five in total); still-glowing tiles below catch the ball, and the home tile plus the
+  next two tiles are never red on a new run. Ghosting is temporary: each ghosted tile relights in its normal
+  state once the ball has fallen completely below it, so after a catch the whole block is climbable again;
+  the triggered red tile is spent and relights as a normal blue tile that scores when crossed later.
+- Checkpoints, combo and persistence: tiles 10–90 are gold-marked blue checkpoints; first landing saves a
+  resume point (`seed`, tile, points). The loss overlay shows best/reached tiles and offers **Resume Level L**
+  plus **Restart run** when a checkpoint exists, or **Try again** otherwise. Resuming rebuilds the identical
+  seeded course from the checkpoint; winning without resuming a checkpoint adds +500 points. Quick new-tile
+  landings build a combo multiplier (up to ×5) and raise chime pitch; purple rewards pay once per tile. Best
+  score (`glowstep-best`) and the Effects toggle (`glowstep-fx`) persist in `localStorage`. A resize that
+  changes screen geometry rebuilds the same course at the current score instead of resetting the run.
 
 ## Build
 
@@ -52,7 +71,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.5 -VersionCode 6
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.6 -VersionCode 7
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web

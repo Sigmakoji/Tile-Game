@@ -1,8 +1,8 @@
 param(
     [string]$ToolsDir = "$env:LOCALAPPDATA\Temp\opencode\android-tools",
     [string]$OutApk = "",
-    [string]$VersionName = "1.0.5",
-    [int]$VersionCode = 6
+    [string]$VersionName = "1.0.6",
+    [int]$VersionCode = 7
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -42,7 +42,7 @@ Step 'aapt2 link'
     -R (Join-Path $build 'res.zip') `
     --java (Join-Path $build 'gen') `
     --auto-add-overlay `
-    --version-code $VersionCode --version-name $VersionName
+    --replace-version --version-code $VersionCode --version-name $VersionName
 Check $LASTEXITCODE 'aapt2 link'
 
 # 3. Compile Java

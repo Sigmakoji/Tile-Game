@@ -22,13 +22,13 @@
     .hint { color:#a7c6e9; font-size:.78rem; }
     .game { position:relative; aspect-ratio:16/9; overflow:hidden; border:1px solid rgba(103,223,255,.48); border-radius:24px; background:#03081a; box-shadow:0 0 0 1px rgba(51,130,255,.2), 0 18px 70px rgba(0,0,0,.55), inset 0 0 65px #123b8c33; }
     canvas { width:100%; height:100%; display:block; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-    /* Touch-mode feedback: the side edge and arrow light up while the player is steering that way. */
-    .touch-fb { position:absolute; inset:0; pointer-events:none; display:none; }
-    html[data-controls="touch"] .touch-fb { display:block; }
-    .touch-fb i { position:absolute; top:0; bottom:0; width:30%; display:flex; align-items:center; font-style:normal; font-weight:900; font-size:1.5rem; color:#fff; opacity:0; transition:opacity .12s; text-shadow:0 0 16px var(--cyan); }
-    .touch-fb .fb-left { left:0; justify-content:flex-start; padding-left:10px; background:linear-gradient(90deg,#45dfff2b,#45dfff00); }
-    .touch-fb .fb-right { right:0; justify-content:flex-end; padding-right:10px; background:linear-gradient(270deg,#45dfff2b,#45dfff00); }
-    .touch-fb[data-left="1"] .fb-left, .touch-fb[data-right="1"] .fb-right { opacity:.8; }
+    /* Compact in-run combo badge and toast (checkpoint / level callouts). */
+    .combo-badge { position:absolute; left:50%; top:72px; z-index:2; transform:translate(-50%,-6px) scale(.92); padding:6px 12px; border-radius:999px; border:1px solid #58dbff66; background:#05122ad9; color:#d7f4ff; font-size:.68rem; font-weight:900; letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; opacity:0; pointer-events:none; text-shadow:0 0 12px #45dfff66; transition:opacity .16s,transform .16s,background .16s,border-color .16s,color .16s; }
+    .combo-badge.show { opacity:.96; transform:translate(-50%,0) scale(1); }
+    .combo-badge.hot { background:#3b1d75e6; border-color:#f3b7ffcc; color:#fff; text-shadow:0 0 14px #ce5dff; }
+    .toast { position:absolute; left:50%; top:108px; z-index:2; transform:translate(-50%,-8px); max-width:86%; padding:7px 14px; border-radius:12px; border:1px solid #69e5ff88; background:#071a38f2; color:#f2fbff; font-size:.74rem; font-weight:800; letter-spacing:.05em; text-align:center; white-space:nowrap; opacity:0; pointer-events:none; box-shadow:0 8px 24px #0008; transition:opacity .2s,transform .2s; }
+    .toast.show { opacity:1; transform:translate(-50%,0); }
+    .toast.gold { border-color:#ffd76acc; color:#fff2c4; box-shadow:0 0 22px #ffb52e44,0 8px 24px #0008; }
     .hud { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; pointer-events:none; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; }
     /* No backdrop-filter here: blurring a panel over a constantly animating canvas is very expensive on mobile WebViews. */
     .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; }
@@ -59,8 +59,13 @@
     .touch-hint[data-left="1"] span:first-child, .touch-hint[data-right="1"] span:last-child { border-color:#8ff0ff; color:#fff; background:#0d3a6e; }
     html[data-controls="buttons"] .touch-hint { display:none; }
     html[data-controls="touch"] .controls { display:none; }
+    .overlay-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
     .primary { background:linear-gradient(135deg,#29daff,#2868ff); border:0; min-width:160px; height:48px; font-size:.9rem; box-shadow:0 0 24px #2eaeff77; }
     .primary:hover { background:linear-gradient(135deg,#4de5ff,#4c81ff); }
+    .secondary { background:#0b2754cc; border:1px solid #68dcff77; min-width:132px; height:42px; padding:0 16px; font-size:.78rem; box-shadow:none; }
+    .secondary:hover { background:#124580; }
+    .card p.extra { margin:-6px 0 12px; color:#9edcff; font-size:.78rem; line-height:1.4; }
+    .card p.extra:empty { display:none; }
     .settings { position:absolute; z-index:4; top:68px; right:18px; width:215px; padding:15px; border-radius:15px; border:1px solid #5cdfff70; background:#071a38f7; box-shadow:0 15px 40px #0009; }
     .settings[hidden] { display:none; }
     .settings b { display:block; margin-bottom:12px; font-size:.78rem; letter-spacing:.12em; color:#aeefff; text-transform:uppercase; }
@@ -93,6 +98,10 @@
       .touch-hint { padding:7px 8px; font-size:.56rem; gap:5px; }
       .touch-hint span { padding:3px 6px; }
       .primary { min-width:132px; height:38px; font-size:.78rem; }
+      .secondary { min-width:108px; height:38px; padding:0 10px; font-size:.7rem; }
+      .card p.extra { margin:-4px 0 8px; font-size:clamp(.6rem,2.3vw,.72rem); }
+      .combo-badge { top:48px; font-size:.56rem; padding:4px 9px; }
+      .toast { top:78px; font-size:.62rem; padding:5px 10px; }
       .settings { top:44px; right:10px; width:190px; padding:11px; }
       .controls { margin-top:8px; gap:8px; }
       .controls button { height:42px; width:64px; }
@@ -121,15 +130,16 @@
     <div class="topbar"><div class="brand">Glowstep</div><div class="hint">← → / A D to move · Space to jump · P to pause</div></div>
     <section class="game" aria-label="Glowstep game">
       <canvas id="game" width="960" height="540"></canvas>
-      <div class="touch-fb" id="touchFb" aria-hidden="true"><i class="fb-left">◀</i><i class="fb-right">▶</i></div>
       <div class="hud">
         <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 100</strong><div class="progress"><i id="bar"></i></div></div>
         <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Energy: standard</small></div>
         <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
       </div>
-      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
-      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><button class="primary" id="start">Start run</button></div></div>
-      <div class="touch-hint" id="touchHint" aria-hidden="true"><span>◀ Hold or drag</span><span>Tap or swipe up to jump</span><span>Hold or drag ▶</span></div>
+      <div class="combo-badge" id="comboBadge" aria-hidden="true">Combo ×1</div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Effects</span><button id="fxToggle">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
+      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button></div></div></div>
+      <div class="touch-hint" id="touchHint" aria-hidden="true"><span>Hold or drag left</span><span>Tap or swipe up to jump</span><span>Hold or drag right</span></div>
     </section>
     <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
   </main>
@@ -139,12 +149,15 @@
     // Native Android mode: either the ?native query flag (browser testing) or the GlowstepAndroid bridge injected by the APK.
     const isNative=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;
     const scoreEl=document.querySelector('#score'),bar=document.querySelector('#bar'),levelEl=document.querySelector('#level'),pointsEl=document.querySelector('#points'),energyEl=document.querySelector('#energy');
-    const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), start=document.querySelector('#start');
-    const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound');
+    const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), extra=document.querySelector('#extra'), start=document.querySelector('#start'), restartBtn=document.querySelector('#restart');
+    const comboBadge=document.querySelector('#comboBadge'), toastEl=document.querySelector('#toast');
+    const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound'), fxBtn=document.querySelector('#fxToggle');
     const shell=document.querySelector('.shell'), root=document.documentElement;
-    const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint'), touchFb=document.querySelector('#touchFb');
-    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicNext=0, musicStep=0, held={left:false,right:false};
-    let controlsMode='touch', hintTimer=null, canvasRect=null;
+    const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint');
+    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicPump=null, musicNext=0, musicStep=0, held={left:false,right:false};
+    let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null;
+    let best=0, checkpoint=null, checkpointUsed=false, runSeed=0, runTime=0, combo=0, comboMult=1, lastScoreTime=-99, jumpBuffer=0, coyote=0, ballSquash=0, shake=0, fxEnabled=true, lastEnd='';
+    let rafId=0, lastMusicPump=0;
     const touchHeld={left:false,right:false}, activePointers=new Map();
 
     /* ---------- responsive world + physics scale ---------- */
@@ -166,6 +179,67 @@
     let renderTier=0, frameEma=16.7, slowFrames=0, lastQualityAt=0, renderedFrames=0;
     const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const rnd=(a,b)=>a+Math.random()*(b-a);
+
+    /* ---------- tunables: checkpoints, combo, feel, audio, level variety ---------- */
+    const TUNE = {
+      CHECKPOINT_EVERY: 10,          // checkpoint tile indices: 10, 20, ..., 90
+      NO_CHECKPOINT_BONUS: 500,      // points added on a win with no checkpoint resume
+      BEST_KEY: 'glowstep-best',     // localStorage key for best tile progress
+      FX_KEY: 'glowstep-fx',         // localStorage key for screen shake / particles
+      COMBO_WINDOW: 2.0,             // seconds between quick new-tile landings to keep a combo
+      COMBO_STEP: 2,                 // quick landings per multiplier step
+      COMBO_MAX_MULT: 5,             // multiplier cap
+      COMBO_MAX: 30,                 // streak counter cap (pitch caps separately)
+      COMBO_PITCH_MAX: 12,           // maximum chime pitch lift in semitones
+      JUMP_BUFFER: 0.14,             // seconds a jump press is remembered before landing
+      COYOTE_TIME: 0.10,             // seconds after leaving a tile when a jump still works
+      REVERSE_ASSIST: 1.85,          // extra acceleration when steering against current vx
+      SQUASH_RETURN: 14,             // how fast ball squash/stretch settles
+      SHAKE_LAND: 1.3,               // subtle landing shake strength
+      SHAKE_RED: 6.5,                // red trapdoor shake strength
+      SHAKE_CHECKPOINT: 2.2,         // checkpoint shake strength
+      MAX_PARTICLES: 96,             // pooled landing particles
+      MUSIC_LOOKAHEAD: 2.0,          // seconds of music scheduled ahead of the audio clock
+      MUSIC_TICK_MS: 150,            // scheduler timer interval; the game loop also pumps it (throttled)
+      MUSIC_PUMP_MS: 100             // minimum gap between game-loop scheduler pumps
+    };
+    // Each level is data: tile width, colour odds, fast-tile odds, sweep/pacing multiplier, horizontal offset and gap spread.
+    // Level 9 deliberately eases off after the red-heavy level 8. Levels 2-6 keep the baseline mix while speed rises.
+    const LEVEL_STYLES = {
+      1: { name:'Gentle start', width:1.32, purple:.16, red:0, fast:.04, sweep:.68, offset:.60, gapSpread:.30 },
+      2: { name:'Finding rhythm', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
+      3: { name:'Stepping up', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
+      4: { name:'Quickening', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.95, gapSpread:1.00 },
+      5: { name:'Fast lane', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.90, gapSpread:1.00 },
+      6: { name:'Top speed', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.90, gapSpread:1.00 },
+      7: { name:'Narrow lanes', width:.74, purple:.14, red:.07, fast:.27, sweep:1.00, offset:.88, gapSpread:1.00 },
+      8: { name:'Red alert', width:1.00, purple:.13, red:.24, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
+      9: { name:'Purple calm', width:1.04, purple:.38, red:.02, fast:.14, sweep:.90, offset:1.00, gapSpread:1.00 },
+      10:{ name:'Final push', width:.90, purple:.11, red:.16, fast:.42, sweep:1.00, offset:.95, gapSpread:1.00 }
+    };
+    const particles=[]; for(let i=0;i<TUNE.MAX_PARTICLES;i++)particles.push({on:false,x:0,y:0,vx:0,vy:0,life:0,max:1,size:2,color:'#55e7ff'});
+
+    function makeRng(seed){ let s=seed>>>0; return function(){ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^(s>>>15),1|s); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; }; }
+    function rngRange(rng,a,b){ return a+rng()*(b-a); }
+    function quant4(v){ return Math.round(v/4)*4; }
+    function levelForScore(s){ return Math.min(10,Math.floor(s/10)+1); }
+    function styleFor(lv){ return LEVEL_STYLES[lv]||LEVEL_STYLES[10]; }
+    function comboMultiplier(c){ return Math.min(TUNE.COMBO_MAX_MULT,1+Math.floor(Math.max(0,c-1)/TUNE.COMBO_STEP)); }
+    function loadBest(){ try{return Math.min(100,Math.max(0,parseInt(localStorage.getItem(TUNE.BEST_KEY)||'0',10)||0));}catch(e){return 0;} }
+    function saveBest(v){ try{localStorage.setItem(TUNE.BEST_KEY,String(v));}catch(e){} }
+    function loadFx(){ try{return localStorage.getItem(TUNE.FX_KEY)!=='off';}catch(e){return true;} }
+    function saveFx(v){ try{localStorage.setItem(TUNE.FX_KEY,v?'on':'off');}catch(e){} }
+    function nextSeed(){ return ((Math.random()*0xFFFFFFFF)>>>0)||1; }
+    function showToast(text,gold){
+      if(!toastEl)return;
+      toastEl.textContent=text;
+      toastEl.classList.toggle('gold',!!gold);
+      toastEl.classList.add('show');
+      if(toastTimer)clearTimeout(toastTimer);
+      toastTimer=setTimeout(function(){toastEl.classList.remove('show');toastTimer=null;},1900);
+    }
+    function hideToast(){ if(toastTimer){clearTimeout(toastTimer);toastTimer=null;} if(toastEl)toastEl.classList.remove('show'); }
+
     // Speed curve: pace grows every level from 1 to TILE_VMAX_LEVEL with a smooth quarter-sine ease-out
     // (increments shrink each level: about +14%, +13%, +10%, +7%, +2%, horizontal tangent at the top)
     // and is constant (straight) at Vmax afterwards.
@@ -191,35 +265,113 @@
     }
 
     /* ---------- game state ---------- */
-    function init(){
-      tiles=[]; score=0; points=0; level=1; camera=0; tilePace=1;
+    function init(opts){
+      opts=opts||{};
+      runSeed=(opts.seed!=null?opts.seed>>>0:nextSeed())>>>0;
+      const rng=makeRng(runSeed);
+      const startIndex=clamp(Math.round(opts.startIndex||0),0,100);
+      score=startIndex; points=opts.points||0; level=levelForScore(score); tilePace=tilePaceAt(level);
+      runTime=0; combo=0; comboMult=1; lastScoreTime=-99; jumpBuffer=0; coyote=0; ballSquash=0; shake=0; lastEnd='';
+      checkpoint=opts.checkpoint||null; checkpointUsed=!!opts.checkpointUsed;
+      for(let pi=0;pi<particles.length;pi++)particles[pi].on=false;
       const startY=H-58;
       const trail=[];for(let i=0;i<TRAIL_LEN;i++)trail.push({x:0,y:0,a:0});
-      ball={x:W/2,y:startY-44,vx:0,vy:0,r:16,grounded:false,trail,trailHead:0,boostJumps:0,platform:null};
-      let x=W/2-70, y=startY;
-      tiles.push({x,y,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true,sprite:null});
-      let prevX=x;
+      tiles=[];
+      let prevX=W/2-70, prevY=startY, prevW=140;
+      tiles.push({x:prevX,y:prevY,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true,checkpoint:false,goal:false,sprite:null});
       const wf=clamp((W/400)*.6,1,1.5);       // wider tiles on wide screens, phone-sized tiles on phones
       const startOff=Math.min(150,W*.3);
-      for(let i=1;i<=108;i++){
-        y-=rnd(gapMin,gapMax);
-        const roll=Math.random(); let kind=roll<.12?'purple':roll<.19?'red':'blue';
-        // The home tile is always blue; the second and third tiles are never red either. The first jump can
-        // only reach those two, and touching a red tile there would ghost the tiles below and drop the ball
-        // straight out of the run through no fault of the player.
-        if(i<=2&&kind==='red')kind='blue';
-        const fast=Math.random()<.27;
-        let w=fast?rnd(118,156)*wf:rnd(84,118)*wf;
-        w=Math.round(w/4)*4;                   // quantized widths let tile sprites be cached
+      const recentRed=[];
+      let i=1;
+      while(i<=108){
+        const lv=levelForScore(i), st=styleFor(lv);
+        const gate=i%10;
+        // Every new level opens with two gentler tiles; checkpoints and the goal are always solid blue.
+        const breather=gate===1||gate===2;
+        const isCheckpoint=gate===0&&i>=10&&i<=90;
+        const isGoal=i===100;
+        // Variety guarantees: level 8 (Red alert) always gets two fair trap pairs; level 9 (Purple calm) has three
+        // guaranteed purple boosts, no traps near its end and low red odds; level 10 (Final push) ends on two trap
+        // pairs, the last one bypassed by the goal tile itself. Red tiles are always spaced 6+ indices apart so a
+        // mis-triggered trap can never disable the catch tile beneath the next trap.
+        const forcedRed=(lv===8&&(gate===3||gate===9))||(lv===10&&(gate===3||gate===9));
+        const forcedPurple=lv===9&&(gate===3||gate===6||gate===9);
+        const calmRedGuard=(lv===7&&gate>=8)||(lv===9&&gate>=8);
+        const noRedZone=breather||isCheckpoint||isGoal||i<3||i>=108||forcedPurple||calmRedGuard;
+        const redBlocked=noRedZone||recentRed.some(function(idx){return i-idx<6;});
+        const redChance=forcedRed?1:redBlocked?0:st.red;
+        const purpleChance=forcedPurple?1:((isCheckpoint||isGoal||forcedRed)?0:Math.min(.5,st.purple+(breather?.08:0)));
+        const roll=rng();
+        let kind=forcedRed?'red':roll<redChance?'red':roll<redChance+purpleChance?'purple':'blue';
+        if(kind==='red'){
+          // Fair red trap: a red tile is always paired with a solid bypass tile just above it, placed slightly
+          // aside so a normal jump from the previous tile can skip the trap. The pair is shallower than a normal
+          // gap and horizontally short, so it is reachable without boost. If no fair pair fits, use a solid tile.
+          const totalGap=rngRange(rng,gapMin*.95,gapAvg);
+          const redWidth=quant4(clamp(rngRange(rng,84,112)*wf*st.width,48,W-20));
+          const bypassWf=styleFor(levelForScore(i+1)).width;
+          const bypassWidth=quant4(clamp(rngRange(rng,96,124)*wf*bypassWf,52,W-20));
+          const sepNeed=(redWidth+bypassWidth)/2+14; // minimum centre-to-centre gap: edges never overlap
+          const reach=Math.min(72,W*.16,startOff*Math.min(1,st.offset||1));
+          const space=Math.max(20,Math.min(W*.3,170));
+          let place=null;
+          for(const side of [-1,1]){
+            if(place)break;
+            for(let attempt=0;attempt<6&&!place;attempt++){
+              const bx=clamp(prevX+side*rngRange(rng,0,reach),10,W-bypassWidth-10);
+              const rx=clamp(bx-side*(sepNeed+rngRange(rng,0,space*.4)),10,W-redWidth-10);
+              const centerSep=Math.abs((bx+bypassWidth/2)-(rx+redWidth/2));
+              if(centerSep<sepNeed)continue;
+              if(Math.abs(bx-prevX)>reach+1)continue;
+              if(Math.abs((rx+redWidth/2)-(prevX+prevW/2))<Math.min(prevW,redWidth)*.35)continue; // avoid stacking right over the launch tile
+              place={bx:bx,rx:rx};
+            }
+          }
+          if(place){
+            const redY=prevY-totalGap*rngRange(rng,.38,.5);
+            const bypassY=prevY-totalGap;
+            const redSweep=clamp(rngRange(rng,.65,.95)*(st.sweep||1),.5,1.1);
+            const bypassSweep=clamp(rngRange(rng,.72,.95)*(st.sweep||1),.55,1.1);
+            tiles.push({x:place.rx,y:redY,w:redWidth,h:16,index:i,hit:false,kind:'red',disabled:false,fast:false,sweep:redSweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:false,goal:false,sprite:null});
+            const bi=i+1, bGate=bi%10;
+            tiles.push({x:place.bx,y:bypassY,w:bypassWidth,h:18,index:bi,hit:false,kind:'blue',disabled:false,fast:false,sweep:bypassSweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:bGate===0&&bi>=10&&bi<=90,goal:bi===100,sprite:null});
+            recentRed.push(i);
+            prevX=place.bx; prevY=bypassY; prevW=bypassWidth;
+            i+=2;
+            continue;
+          }
+          kind='blue';
+        }
+        const spread=st.gapSpread==null?1:st.gapSpread;
+        const gap=gapMin+(gapMax-gapMin)*((1-spread)/2+rng()*spread);
+        const y=prevY-gap;
+        const fast=!isCheckpoint&&!isGoal&&rng()<st.fast*(breather?.18:1);
+        const widthScale=st.width*(breather?1.12:1)*(isCheckpoint?1.08:1);
+        const w=quant4(clamp((fast?rngRange(rng,118,156):rngRange(rng,84,118))*wf*widthScale,48,W-20));
         const h=fast?18:16;
-        x=clamp(prevX+rnd(-startOff,startOff),10,W-w-10); prevX=x;
-        tiles.push({x,y,w,h,index:i,hit:false,kind,disabled:false,fast,sweep:fast?rnd(1.45,TILE_SWEEP_MAX):rnd(.78,1.02),dir:Math.random()<.5?-1:1,dx:0,home:false,sprite:null});
+        const sweepScale=(st.sweep||1)*(breather?.88:1)*(isCheckpoint||isGoal?.92:1);
+        let sweep=fast?clamp(rngRange(rng,1.45,TILE_SWEEP_MAX)*sweepScale,.75,TILE_SWEEP_MAX):clamp(rngRange(rng,.78,1.02)*sweepScale,.55,1.15);
+        if(isCheckpoint||isGoal)sweep=Math.min(sweep,.95);
+        const x=clamp(prevX+rngRange(rng,-startOff*(st.offset||1),startOff*(st.offset||1)),10,W-w-10);
+        tiles.push({x:x,y:y,w:w,h:h,index:i,hit:false,kind:kind,disabled:false,fast:fast,sweep:sweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:isCheckpoint,goal:isGoal,sprite:null});
+        prevX=x; prevY=y; prevW=w; i++;
       }
+      // Tiles at or below a resumed checkpoint are already crossed.
+      for(let ti=0;ti<tiles.length;ti++)if(tiles[ti].index<=startIndex)tiles[ti].hit=true;
+      const startTile=tiles[startIndex];
+      ball={x:startTile.x+startTile.w/2,y:startTile.y-16,vx:0,vy:0,r:16,grounded:true,trail:trail,trailHead:0,boostJumps:0,platform:startIndex};
+      camera=Math.min(0,ball.y-H*.58);
       updateHud();
     }
     function updateHud(){
-      level=Math.min(10,Math.floor(score/10)+1); scoreEl.textContent=score; bar.style.width=score+'%'; levelEl.textContent=level; pointsEl.textContent=points;
+      level=levelForScore(score);
+      scoreEl.textContent=score; bar.style.width=score+'%'; levelEl.textContent=level; pointsEl.textContent=points;
       energyEl.textContent=ball.boostJumps?`Energy: BOOST ×${ball.boostJumps}`:'Energy: standard';
+      if(comboBadge){
+        comboBadge.textContent=combo>1?`Combo ×${comboMult} · ${combo}`:`Combo ×${comboMult}`;
+        comboBadge.classList.toggle('show',combo>1);
+        comboBadge.classList.toggle('hot',combo>1&&comboMult>1);
+      }
     }
 
     /* ---------- audio ---------- */
@@ -234,18 +386,21 @@
         if(!audio){
           const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return null;
           audio=new AC();
-          master=audio.createGain(); master.gain.value=.82;
-          // A gentle limiter catches overlapping pad + sfx peaks before they clip on the output, which is heard as
-          // crackle/static on phone speakers. Older WebViews without it simply connect straight to the destination.
+          master=audio.createGain(); master.gain.value=.78;
+          // High-threshold gentle limiter: normal music sits below it so landing/jump SFX do not duck or pump the
+          // soundtrack; only overlapping peaks are caught before clipping. Older WebViews bypass the limiter.
           if(typeof audio.createDynamicsCompressor==='function'){
             const comp=audio.createDynamicsCompressor();
-            comp.threshold.value=-14; comp.knee.value=16; comp.ratio.value=6; comp.attack.value=.003; comp.release.value=.22;
+            comp.threshold.value=-6; comp.knee.value=10; comp.ratio.value=4; comp.attack.value=.005; comp.release.value=.22;
             master.connect(comp); comp.connect(audio.destination);
           }else master.connect(audio.destination);
           sfxBus=audio.createGain(); sfxBus.gain.value=1; sfxBus.connect(master);
           sfxEcho=makeEcho(sfxBus,.3,.22,.3);
+          audio.addEventListener('statechange',function(){
+            if(audio&&audio.state==='running'&&running&&!paused&&sound&&!musicTimer)startMusic();
+          });
         }
-        if(audio.state==='suspended'){const p=audio.resume(); if(p&&typeof p.catch==='function')p.catch(()=>{});}
+        if(audio.state==='suspended'||audio.state==='interrupted'){const p=audio.resume(); if(p&&typeof p.catch==='function')p.catch(()=>{});}
         return audio;
       }catch(e){return null}
     }
@@ -289,7 +444,7 @@
     ];
     function schedulePad(notes,when,dur){
       if(!audio||!musicBus)return; const a=audio;
-      const g=a.createGain(), peak=.095, attack=1.05, release=1.7;
+      const g=a.createGain(), peak=.085, attack=1.05, release=1.7;
       g.gain.setValueAtTime(.0001,when);
       g.gain.linearRampToValueAtTime(peak,when+attack);
       g.gain.setValueAtTime(peak,when+dur-.35);
@@ -313,13 +468,13 @@
       if(bar===0)schedulePad(PAD_CHORDS[chordIdx],when,STEP*8);
       if(bar===0||bar===4){
         const root=BASS_ROOTS[chordIdx];
-        music(mtof(root),when,STEP*3.4,.085,'sine',{attack:.09});
-        if(bar===0)music(mtof(root+12),when,STEP*2.2,.022,'triangle',{attack:.25});
+        music(mtof(root),when,STEP*3.4,.078,'sine',{attack:.09});
+        if(bar===0)music(mtof(root+12),when,STEP*2.2,.02,'triangle',{attack:.25});
       }
       const note=MELODY[chordIdx][bar];
       if(note){
-        music(mtof(note),when+.02,1.15,.075,'sine',{attack:.02,echo:true,echoAmt:.42});
-        music(mtof(note+12),when+.02,.65,.018,'triangle',{attack:.02});
+        music(mtof(note),when+.02,1.15,.065,'sine',{attack:.02,echo:true,echoAmt:.42});
+        music(mtof(note+12),when+.02,.65,.016,'triangle',{attack:.02});
       }
       if(bar===2||bar===6){
         const chord=PAD_CHORDS[chordIdx], n=chord[(bar+chordIdx)%chord.length]+24;
@@ -336,8 +491,8 @@
       musicBus=bus; musicEcho=d;
       musicKill=function(){try{bus.disconnect();d.disconnect();f.disconnect();w.disconnect();}catch(_){}};
     }
-    const MUSIC_LOOKAHEAD=.9;       // schedule music far ahead so a stalled main thread cannot starve the audio thread
-    const MUSIC_TICK_MS=120;        // ...while the timer itself runs only a few times per second
+    const MUSIC_LOOKAHEAD=TUNE.MUSIC_LOOKAHEAD; // schedule far ahead so input/render hitches cannot starve the music
+    const MUSIC_TICK_MS=TUNE.MUSIC_TICK_MS;     // timer runs a few times per second; the game loop also pumps the scheduler
     function startMusic(){
       if(!sound)return; const a=ensureAudio(); if(!a||musicTimer||!master)return;
       makeMusicSession();
@@ -351,18 +506,21 @@
           const skip=Math.ceil((now+.06-musicNext)/STEP);
           musicStep+=skip; musicNext+=skip*STEP;
         }
-        while(musicNext<now+MUSIC_LOOKAHEAD){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;}
+        let guard=0;
+        while(musicNext<now+MUSIC_LOOKAHEAD&&guard++<16){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;}
       };
+      musicPump=tick;
       musicTimer=setInterval(tick,MUSIC_TICK_MS); tick();
     }
     function stopMusic(){
       if(musicTimer){clearInterval(musicTimer);musicTimer=null;}
+      musicPump=null;
       if(audio&&musicBus){
         const t=audio.currentTime, old=musicBus, kill=musicKill, g=old.gain;
         musicBus=null; musicEcho=null; musicKill=null;
         try{
           g.cancelScheduledValues(t); g.setValueAtTime(Math.max(.0001,g.value||1),t); g.linearRampToValueAtTime(.0001,t+.06);
-          if(kill)setTimeout(function(){kill();},1200);
+          if(kill)setTimeout(function(){kill();},500);
         }catch(_){}
       }
     }
@@ -375,14 +533,16 @@
     }
     const PENTA=[0,2,4,7,9,12,14,16,19,21];
     function blueLandSound(index){
-      const f=261.63*Math.pow(2,PENTA[((index%10)+10)%10]/12);
+      const shift=Math.min(TUNE.COMBO_PITCH_MAX,Math.max(0,combo-1));
+      const f=261.63*Math.pow(2,(PENTA[((index%10)+10)%10]+shift)/12);
       sfx(f,.32,.115,'sine');
       sfx(f*2,.2,.032,'triangle');
       sfx(f*.5,.24,.042,'sine');
     }
     function purpleLandSound(){
-      sfx(293.66,.4,.06,'sine');
-      [0,4,7,11,14,19,24].forEach((s,i)=>sfx(587.33*Math.pow(2,s/12),.5,.07,i%2?'triangle':'sine',{when:i*.055,echo:true,echoAmt:.4}));
+      const tr=Math.pow(2,Math.min(TUNE.COMBO_PITCH_MAX,Math.max(0,combo-1))/12);
+      sfx(293.66*tr,.4,.06,'sine');
+      [0,4,7,11,14,19,24].forEach((s,i)=>sfx(587.33*tr*Math.pow(2,s/12),.5,.07,i%2?'triangle':'sine',{when:i*.055,echo:true,echoAmt:.4}));
     }
     function redLandSound(){
       sfx(150,.42,.085,'sawtooth',{glideTo:62});
@@ -392,25 +552,95 @@
     function loseSound(){sfx(330,.5,.07,'sine',{glideTo:185,echo:true,echoAmt:.3});sfx(220,.6,.05,'triangle',{glideTo:110,when:.08});}
     function clickSound(f){sfx(f||440,.1,.04,'sine');}
 
-    /* ---------- actions ---------- */
+    /* ---------- actions, checkpoints, retry, combo and feel ---------- */
     function notifyHost(){try{if(window.GlowstepAndroid)window.GlowstepAndroid.setPlaying(!!(running&&!paused));}catch(e){}}
-    function jump(){
-      if(running&&!paused&&ball.grounded){
-        const boosted=ball.boostJumps>0; ball.vy=boosted?-boostJumpVel:-jumpVel; ball.grounded=false;
-        ball.platform=null;
-        if(boosted)ball.boostJumps--; updateHud(); jumpSound(boosted);
+    function addShake(a){ if(fxEnabled&&a>0)shake=Math.max(shake,a); }
+    function spawnParticles(x,y,colors,count,up,spread){
+      if(!fxEnabled)return;
+      let made=0;
+      for(let i=0;i<particles.length&&made<count;i++){
+        const q=particles[i]; if(q.on)continue;
+        const ang=Math.random()*Math.PI*2, sp=(.3+Math.random())*spread;
+        q.on=true; q.x=x; q.y=y; q.vx=Math.cos(ang)*sp; q.vy=Math.sin(ang)*sp-up*(.55+Math.random()*.7);
+        q.max=q.life=.35+Math.random()*.35; q.size=1.6+Math.random()*2.6; q.color=colors[(Math.random()*colors.length)|0]; made++;
       }
     }
-    function begin(){
+    function updateParticles(dt){
+      for(let i=0;i<particles.length;i++){
+        const q=particles[i]; if(!q.on)continue;
+        q.life-=dt; if(q.life<=0){q.on=false;continue;}
+        q.vy+=520*dt; q.x+=q.vx*dt; q.y+=q.vy*dt;
+      }
+    }
+    function setOverlayButtons(primaryLabel,restartVisible){ start.textContent=primaryLabel; restartBtn.hidden=!restartVisible; }
+    function resetTitleCard(){
+      title.textContent='Glowstep';
+      message.textContent='Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.';
+      extra.textContent=(best>0?`Best: ${best} tiles. `:'')+`Checkpoints every ${TUNE.CHECKPOINT_EVERY} tiles · +${TUNE.NO_CHECKPOINT_BONUS} points for a checkpoint-free finish.`;
+      setOverlayButtons('Start run',false);
+    }
+    function tryJump(){
+      if(!(running&&!paused)||jumpBuffer<=0||!(ball.grounded||coyote>0))return;
+      const boosted=ball.boostJumps>0;
+      ball.vy=boosted?-boostJumpVel:-jumpVel; ball.grounded=false; ball.platform=null; coyote=0; jumpBuffer=0; ballSquash=-.75;
+      if(boosted)ball.boostJumps--;
+      updateHud(); jumpSound(boosted);
+    }
+    function jump(){
+      if(!running||paused)return;
+      jumpBuffer=TUNE.JUMP_BUFFER;
+      tryJump();
+    }
+    function launchRun(initOpts,fresh){
       if(renderTier!==0){renderTier=0;layoutWorld();}
       frameEma=16.7;slowFrames=0;lastQualityAt=performance.now();
-      init();prewarmTileSprites();running=true;paused=false;overlay.hidden=true;pauseBtn.textContent='Ⅱ';last=performance.now();ensureAudio();startSound();startMusic();notifyHost();clearTouchInput();showTouchHint();requestAnimationFrame(loop);
+      if(fresh){checkpoint=null;checkpointUsed=false;}
+      cancelFrame(); lastMusicPump=0;
+      init(initOpts); prewarmTileSprites(); running=true; paused=false; lastEnd=''; overlay.hidden=true; pauseBtn.textContent='Ⅱ'; last=performance.now(); ensureAudio(); startSound(); startMusic(); notifyHost(); clearTouchInput(); showTouchHint(); hideToast(); queueFrame();
     }
-    function end(win){running=false;clearTouchInput();hideTouchHint();notifyHost();stopMusic();overlay.hidden=false;title.textContent=win?'Run complete!':'Lost in the glow';message.textContent=win?'You crossed all 100 tiles. The pulse is yours.':'You fell off the course after '+score+' tile'+(score===1?'':'s')+'. Take another run.';start.textContent=win?'Run again':'Try again';if(win)winSound();else loseSound();}
+    function begin(){ launchRun({seed:nextSeed()},true); }
+    function resumeCheckpoint(){
+      if(!checkpoint||checkpoint.index<=0){begin();return;}
+      launchRun({seed:checkpoint.seed,startIndex:checkpoint.index,points:checkpoint.points,checkpoint:checkpoint,checkpointUsed:true},false);
+    }
+    function end(win){
+      running=false; lastEnd=win?'win':'lose'; cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); notifyHost(); stopMusic(); overlay.hidden=false;
+      if(score>best){best=score;saveBest(best);}
+      if(win){
+        let bonus=0;
+        if(!checkpointUsed){bonus=TUNE.NO_CHECKPOINT_BONUS; points+=bonus;}
+        updateHud();
+        title.textContent='Run complete!';
+        message.textContent=`Best: ${best}. You reached ${score}.`;
+        extra.textContent=bonus>0?`Flawless finish! +${bonus} no-checkpoint bonus points.`:`Checkpoint used — finish without one for +${TUNE.NO_CHECKPOINT_BONUS} bonus points.`;
+        setOverlayButtons('Run again',false);
+        winSound();
+      }else{
+        updateHud();
+        title.textContent='Lost in the glow';
+        message.textContent=`Best: ${best}. You reached ${score}.`;
+        const canResume=!!(checkpoint&&checkpoint.index>0);
+        if(canResume){
+          const cpLevel=levelForScore(checkpoint.index);
+          extra.textContent=`Checkpoint saved at tile ${checkpoint.index} (Level ${cpLevel}). Resume it or start over.`;
+          setOverlayButtons(`Resume Level ${cpLevel}`,true);
+        }else{
+          extra.textContent=`Reach tile ${TUNE.CHECKPOINT_EVERY} to unlock a checkpoint. Finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
+          setOverlayButtons('Try again',false);
+        }
+        loseSound();
+      }
+    }
     function togglePause(){
       if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';clickSound(paused?330:440);notifyHost();
-      if(paused){clearTouchInput();hideTouchHint();stopMusic();overlay.hidden=false;title.textContent='Paused';message.textContent='Catch your breath. The tiles are waiting.';start.textContent='Resume';}
-      else{overlay.hidden=true;last=performance.now();startMusic();showTouchHint();requestAnimationFrame(loop);}
+      if(paused){
+        cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic(); overlay.hidden=false;
+        title.textContent='Paused'; message.textContent='Catch your breath. The tiles are waiting.';
+        extra.textContent=checkpoint?`Checkpoint saved at tile ${checkpoint.index} (Level ${levelForScore(checkpoint.index)}).`:`Reach tile ${TUNE.CHECKPOINT_EVERY} to save a checkpoint; finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
+        setOverlayButtons('Resume',true);
+      }else{
+        overlay.hidden=true; last=performance.now(); startMusic(); showTouchHint(); queueFrame();
+      }
     }
 
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
@@ -420,13 +650,18 @@
       layoutWorld();     // rebuilds background/sprites at the new resolution; world geometry is unchanged
       prewarmTileSprites();
     }
+    // Single-flight animation loop: every (re)start cancels any frame already queued, so rapid pause/resume,
+    // restart or resize events can never leave two loops competing for the same frame.
+    function queueFrame(){ if(rafId)cancelAnimationFrame(rafId); rafId=requestAnimationFrame(loop); }
+    function cancelFrame(){ if(rafId){cancelAnimationFrame(rafId);rafId=0;} }
     function loop(now){
+      rafId=0;
       if(!running||paused)return;
       const raw=now-last;
       // On displays faster than ~60Hz (120/144Hz phones) skip the in-between vsyncs so the game stays near
       // 60fps: half the GPU/CPU work, less heat, and far more headroom while a screen recorder is running.
       // `last` is not advanced when skipping, so the next rendered frame still receives the full elapsed time.
-      if(raw<MIN_FRAME_MS){requestAnimationFrame(loop);return;}
+      if(raw<MIN_FRAME_MS){queueFrame();return;}
       last=now; renderedFrames++;
       const dt=Math.min(.032,raw/1000||0);
       // Adaptive internal resolution: if frames stay slow for ~0.75s (low-end device, or the extra load of a
@@ -438,9 +673,20 @@
           else slowFrames=0;
         }
       }
-      update(dt,now/1000);draw(now/1000);if(running)requestAnimationFrame(loop);
+      // Pump the music scheduler from the frame loop too, but at most ~10x/sec; the 2s lookahead and the timer
+      // keep the soundtrack continuous through input/render hitches without adding work to every frame.
+      if(musicPump&&now-lastMusicPump>=TUNE.MUSIC_PUMP_MS){lastMusicPump=now;musicPump();}
+      update(dt,now/1000);draw(now/1000);if(running&&!paused)queueFrame();
     }
     function update(dt,t){
+      runTime+=dt;
+      // Combo lapses when no new tile is landed inside the quick window.
+      if(combo>0&&runTime-lastScoreTime>TUNE.COMBO_WINDOW){combo=0;comboMult=1;lastScoreTime=-99;updateHud();}
+      if(ball.grounded)coyote=TUNE.COYOTE_TIME; else coyote=Math.max(0,coyote-dt);
+      if(jumpBuffer>0){jumpBuffer=Math.max(0,jumpBuffer-dt);tryJump();}
+      ballSquash+=(0-ballSquash)*Math.min(1,dt*TUNE.SQUASH_RETURN);
+      if(shake>0){shake*=Math.pow(.00004,dt); if(shake<.04)shake=0;}
+      updateParticles(dt);
       const boosted=ball.boostJumps>0, accel=boosted?hAccel*1.3:hAccel, maxSpeed=boosted?hMax*1.25:hMax;
       // Tile pace follows the level curve and eases toward it, so every level speeds up without snapping.
       tilePace+=(tilePaceAt(level)-tilePace)*Math.min(1,dt*2.5);
@@ -468,8 +714,11 @@
       }
       // Ride along with the tile under the ball.
       if(ball.grounded&&ball.platform!==null&&tiles[ball.platform])ball.x+=tiles[ball.platform].dx;
-      const left=held.left||touchHeld.left, right=held.right||touchHeld.right;
-      if(left)ball.vx-=accel*dt; if(right)ball.vx+=accel*dt;
+      const left=held.left||touchHeld.left, right=held.right||touchHeld.right, move=(right?1:0)-(left?1:0);
+      if(move!==0){
+        const reversing=(move<0&&ball.vx>0)||(move>0&&ball.vx<0);
+        ball.vx+=move*accel*(reversing?TUNE.REVERSE_ASSIST:1)*dt;
+      }
       ball.vx*=Math.pow(.001,dt); ball.vx=clamp(ball.vx,-maxSpeed,maxSpeed); ball.x+=ball.vx*dt; ball.x=clamp(ball.x,ball.r,W-ball.r);
       const prevBottom=ball.y+ball.r;
       ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
@@ -485,15 +734,42 @@
           p.kind='blue'; p.sprite=null;
           for(let j=Math.max(0,p.index-4);j<=p.index&&j<tiles.length;j++)tiles[j].disabled=true;
           ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0);
+          ballSquash=-.4; addShake(TUNE.SHAKE_RED);
+          spawnParticles(p.x+p.w/2,p.y+8,['#ff526e','#ff9aac','#a91c38'],7,.8,70);
           redLandSound();
           continue;
         }
         ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true;
         if(ball.platform!==p.index){
           ball.platform=p.index;
-          if(!p.hit){p.hit=true;p.sprite=null;score=Math.max(score,p.index);points+=10;}
-          if(p.kind==='purple'){points+=50; ball.boostJumps=3; purpleLandSound();}
-          else blueLandSound(p.index);
+          const prevLevel=level;
+          let firstHit=false, newCheckpoint=false;
+          if(!p.hit){
+            p.hit=true; p.sprite=null; firstHit=true;
+            combo=(combo>0&&runTime-lastScoreTime<=TUNE.COMBO_WINDOW)?Math.min(TUNE.COMBO_MAX,combo+1):1;
+            lastScoreTime=runTime; comboMult=comboMultiplier(combo);
+            score=Math.max(score,p.index); points+=10*comboMult;
+            if(score>best){best=score;saveBest(best);}
+          }
+          // Rewards (purple +50, boost refill, particles) are paid once per tile. Re-landing on a tile already
+          // crossed never farms points or energy, even while a combo is active.
+          if(p.kind==='purple'){
+            if(firstHit){
+              points+=50*comboMult; ball.boostJumps=3; purpleLandSound();
+              spawnParticles(ball.x,ball.y+ball.r,['#ce5dff','#f3b7ff','#7221d8'],12,1.1,95);
+            }else sfx(293.66,.18,.028,'sine');
+          }else{
+            blueLandSound(p.index);
+            if(firstHit)spawnParticles(ball.x,ball.y+ball.r,p.checkpoint?['#ffd76a','#fff2c4','#55e7ff']:['#55e7ff','#a9f5ff','#2b9cff'],p.checkpoint?12:5,.8,70);
+          }
+          ballSquash=1; addShake(firstHit&&p.checkpoint?TUNE.SHAKE_CHECKPOINT:TUNE.SHAKE_LAND);
+          const nextLevel=levelForScore(score);
+          let toastText=nextLevel!==prevLevel?`Level ${nextLevel} · ${styleFor(nextLevel).name}`:'';
+          if(p.checkpoint&&firstHit&&score>=p.index&&(!checkpoint||p.index>checkpoint.index)){
+            checkpoint={index:p.index,level:nextLevel,points:points,seed:runSeed}; newCheckpoint=true;
+            toastText=(toastText?toastText+' · ':'')+'Checkpoint saved';
+          }
+          if(toastText)showToast(toastText,newCheckpoint);
           updateHud(); if(score>=100){end(true);return;}
         }
         break;
@@ -626,6 +902,8 @@
       ctx.setTransform(1,0,0,1,0,0);
       if(bgLayer)ctx.drawImage(bgLayer,0,0);
       ctx.setTransform(resScale,0,0,resScale,0,0);
+      if(shake>0)ctx.translate(Math.sin(t*91)*shake,Math.cos(t*73)*shake);
+      const pulse=.5+.5*Math.sin(t*4);
       for(let ti=0;ti<tiles.length;ti++){
         const p=tiles[ti];
         const y=p.y-camera;if(y<-40||y>H+40)continue;
@@ -633,13 +911,32 @@
           ctx.save(); ctx.globalAlpha=.13; ctx.fillStyle='#8b9ab5'; roundedTile(ctx,p.x,y,p.w,p.h,8); ctx.fill(); ctx.restore(); continue;
         }
         const s=p.sprite||(p.sprite=getTileSprite(p)); ctx.drawImage(s.canvas,p.x-TILE_PAD,y-TILE_PAD,(p.w+TILE_PAD*2),(p.h+TILE_PAD*2));
+        if(p.checkpoint||p.goal){
+          const cx=p.x+p.w/2, cy=y-11-pulse*2;
+          ctx.save(); ctx.fillStyle=p.goal?'#ffe38a':'#ffd76a'; ctx.globalAlpha=.88;
+          ctx.beginPath();
+          if(p.goal){ctx.moveTo(cx,cy-5);ctx.lineTo(cx+5,cy);ctx.lineTo(cx,cy+5);ctx.lineTo(cx-5,cy);ctx.closePath();}
+          else ctx.arc(cx,cy,3.2,0,6.3);
+          ctx.fill(); ctx.restore();
+        }
       }
+      for(let i=0;i<particles.length;i++){
+        const q=particles[i]; if(!q.on)continue;
+        const py=q.y-camera; if(py<-20||py>H+20)continue;
+        ctx.globalAlpha=Math.max(0,Math.min(1,q.life/q.max))*.9; ctx.fillStyle=q.color;
+        ctx.beginPath(); ctx.arc(q.x,py,q.size,0,6.3); ctx.fill();
+      }
+      ctx.globalAlpha=1;
       if(trailSprite){
         const tr=ball.trail;
         for(let i=0;i<TRAIL_LEN;i++){const q=tr[i]; if(q.a<=0)continue; ctx.globalAlpha=q.a*.2; ctx.drawImage(trailSprite,q.x-TRAIL_HALF,q.y-camera-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);}
         ctx.globalAlpha=1;
       }
-      if(ballSprite)ctx.drawImage(ballSprite,ball.x-BALL_HALF,ball.y-camera-BALL_HALF,BALL_HALF*2,BALL_HALF*2);
+      if(ballSprite){
+        const sq=clamp(ballSquash,-1,1), sx=1+.13*sq, sy=1-.16*sq;
+        ctx.save(); ctx.translate(ball.x,ball.y-camera); ctx.scale(sx,sy);
+        ctx.drawImage(ballSprite,-BALL_HALF,-BALL_HALF,BALL_HALF*2,BALL_HALF*2); ctx.restore();
+      }
     }
 
     /* ---------- layout / resize ---------- */
@@ -685,8 +982,10 @@
       if(!isNative)fitLayout();
       const worldChanged=layoutWorld();
       if(worldChanged&&tiles){
-        // Screen geometry (e.g. split-screen / rotation) changed the world: rebuild a valid run.
-        init();
+        // Screen geometry (e.g. split-screen / rotation) changed the world: rebuild the same seeded course at the
+        // current tile without losing score, points, combo progress or the saved checkpoint.
+        const keep={seed:runSeed,startIndex:score,points:points,checkpoint:checkpoint,checkpointUsed:checkpointUsed};
+        init(keep);
         last=performance.now();
       }
       canvasRect=null;
@@ -707,11 +1006,18 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,score,points,level,x:ball.x,y:ball.y,vy:ball.vy,grounded:ball.grounded,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show'))};}
+      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed};},
+      audio(){const a=typeof audio!=='undefined'&&audio?audio:{state:'none'};return {contextState:a.state,musicOn:!!musicTimer,musicBus:!!musicBus,musicStep};},
+      tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,kind:p.kind,fast:p.fast,checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit}));}
     };
 
     /* ---------- input ---------- */
-    start.addEventListener('click',()=>{if(running&&paused)togglePause();else begin()});
+    start.addEventListener('click',()=>{
+      if(running&&paused)togglePause();
+      else if(!running&&lastEnd==='lose'&&checkpoint&&checkpoint.index>0)resumeCheckpoint();
+      else begin();
+    });
+    restartBtn.addEventListener('click',()=>{clickSound(520);begin();});
     pauseBtn.addEventListener('click',togglePause);
     settingsBtn.addEventListener('click',()=>settings.hidden=!settings.hidden);
     soundBtn.addEventListener('click',()=>{
@@ -719,12 +1025,19 @@
       if(sound){ensureAudio();clickSound(660);if(running&&!paused)startMusic();}
       else stopMusic();
     });
+    fxBtn.addEventListener('click',()=>{
+      fxEnabled=!fxEnabled;fxBtn.textContent=fxEnabled?'On':'Off';saveFx(fxEnabled);
+      if(!fxEnabled){for(let i=0;i<particles.length;i++)particles[i].on=false;shake=0;}
+      clickSound(fxEnabled?660:440);
+    });
     function key(e,on){
       let k=e.key.toLowerCase();
       if(['arrowleft','a'].includes(k)){held.left=on;e.preventDefault()}
       if(['arrowright','d'].includes(k)){held.right=on;e.preventDefault()}
       if((k===' '||k==='arrowup'||k==='w')&&on){jump();e.preventDefault()}
-      if(k==='p'&&on)togglePause();
+      // Key auto-repeat must not flip pause/resume dozens of times a second (which used to stack up animation
+      // loops and make the game stutter); one physical press is one toggle.
+      if(k==='p'&&on&&!e.repeat)togglePause();
     }
     addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));
     addEventListener('blur',()=>{held.left=false;held.right=false;clearTouchInput()});
@@ -801,10 +1114,10 @@
     // A release only counts as a tap when it was brief: holding a side longer than this is movement only,
     // so letting go after steering never causes an accidental jump. A horizontal drag past STEER_DRAG
     // switches steering to the drag direction; returning to the start point restores the resting side.
-    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=16, STEER_RELEASE=10;
-    // The canvas rect is cached: pointermove must never force a layout/style flush (steering feedback writes to CSS
-    // data attributes, which would otherwise make every drag sample re-layout the page). It is refreshed when a
-    // touch starts and invalidated on resize / rotation.
+    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=14, STEER_RELEASE=9;
+    // The canvas rect is cached: pointermove must never force a layout/style flush (hint highlight writes to CSS
+    // data attributes only when the held side changes, which would otherwise re-layout the page on every drag
+    // sample). It is refreshed when a touch starts and invalidated on resize / rotation.
     function refreshCanvasRect(){canvasRect=canvas.getBoundingClientRect();return canvasRect;}
     function canvasPoint(clientX,clientY){const r=canvasRect||refreshCanvasRect();return {x:clientX-r.left,y:clientY-r.top,w:r.width};}
     function syncTouchHeld(){
@@ -812,7 +1125,6 @@
       for(const p of activePointers.values()){if(p.side==='left')l=true;else if(p.side==='right')r=true;}
       touchHeld.left=l;touchHeld.right=r;
       const dl=l?'1':'0', dr=r?'1':'0';
-      if(touchFb&&touchFb.dataset){touchFb.dataset.left=dl;touchFb.dataset.right=dr;}
       if(touchHint&&touchHint.dataset){touchHint.dataset.left=dl;touchHint.dataset.right=dr;}
     }
     function touchDown(id,clientX,clientY){
@@ -831,8 +1143,8 @@
       const x=clientX-r.left, y=clientY-r.top;
       rec.x=x;rec.y=y;
       const dx=x-rec.startX;
-      // Small hysteresis around the steering threshold stops the direction flickering (and re-toggling the edge
-      // feedback) when the thumb hovers at the boundary while dragging.
+      // Small hysteresis around the steering threshold stops the direction flickering (and re-toggling the hint
+      // highlight) when the thumb hovers at the boundary while dragging.
       let side=rec.side;
       if(side==='right'){if(dx<STEER_RELEASE)side=dx<-STEER_DRAG?'left':rec.rest;}
       else if(side==='left'){if(dx>-STEER_RELEASE)side=dx>STEER_DRAG?'right':rec.rest;}
@@ -873,8 +1185,9 @@
 
     /* ---------- boot ---------- */
     if(!isNative)fitLayout();
+    best=loadBest(); fxEnabled=loadFx(); if(fxBtn)fxBtn.textContent=fxEnabled?'On':'Off';
     layoutWorld();
-    init(); prewarmTileSprites(); draw(0);
+    init({seed:nextSeed()}); prewarmTileSprites(); resetTitleCard(); draw(0);
   })();
     if('serviceWorker' in navigator && !/[?&]native\b/.test(location.search) && !window.GlowstepAndroid) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));
   </script>
