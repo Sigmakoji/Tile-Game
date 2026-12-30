@@ -6,11 +6,12 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.6 (7), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.7 (8), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
-- Build state: the bundled assets in `app/src/main/assets/www/` and the checked-in `outputs/Glowstep.apk`
-  (1.0.6, code 7) both carry the latest web build (checkpoints, combo, level variety, smoother touch, lag
-  fixes). The APK is signed with the same release key as 1.0.5, so it upgrades in place.
+- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.7, code 8) both
+  carry the current web build (1000 tiles / 10 powered colour worlds, tile powers, power fairness gates,
+  spacing config, plus checkpoints, combo and the earlier touch/lag fixes). The APK is signed with the
+  same release key as 1.0.6, so it upgrades in place.
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
 - Controls: the start / pause card offers a **Controls** choice before starting — **Touch** (default) or
@@ -44,24 +45,33 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   old one fades out and disconnects), finished voices disconnect their nodes, a `statechange` listener
   restarts the scheduler if the audio context resumes, and the master bus runs through a high-threshold
   gentle DynamicsCompressor limiter so overlapping pads/effects do not clip or duck the music.
-- Gameplay: per-level tile pace follows a concave curve from 1× to Vmax (≈1.47×) at level 6 and stays
-  straight at Vmax through level 10; Vmax equals the hard ceiling of half the screen width per second.
-  Level styles then vary tile width, colour odds, fast odds, sweep, sideways offset and gap spread: level 1
-  is a gentle start (wide, slow, no reds), level 7 narrow lanes, level 8 red alert with fair red pairs at
-  73/74 and 79/80, level 9 purple calm (guaranteed purples at 83/86/89, no late reds), level 10 final push
-  (red pairs at 93/94 and 99/100). Every red tile is generated with a solid bypass tile one step above it
-  and reds are spaced at least six indices apart. Red tiles never hold the ball and ghost themselves plus
-  the four tiles below (five in total); still-glowing tiles below catch the ball, and the home tile plus the
-  next two tiles are never red on a new run. Ghosting is temporary: each ghosted tile relights in its normal
-  state once the ball has fallen completely below it, so after a catch the whole block is climbable again;
-  the triggered red tile is spent and relights as a normal blue tile that scores when crossed later.
-- Checkpoints, combo and persistence: tiles 10–90 are gold-marked blue checkpoints; first landing saves a
-  resume point (`seed`, tile, points). The loss overlay shows best/reached tiles and offers **Resume Level L**
-  plus **Restart run** when a checkpoint exists, or **Try again** otherwise. Resuming rebuilds the identical
-  seeded course from the checkpoint; winning without resuming a checkpoint adds +500 points. Quick new-tile
-  landings build a combo multiplier (up to ×5) and raise chime pitch; purple rewards pay once per tile. Best
-  score (`glowstep-best`) and the Effects toggle (`glowstep-fx`) persist in `localStorage`. A resize that
-  changes screen geometry rebuilds the same course at the current score instead of resetting the run.
+- Gameplay: **1000 tiles across 10 colour worlds** (100 tiles each, ending at tile 1000). Each world has
+  its own colour, background and power, and the first 5 tiles of a world show that power in a gentler form.
+  Every tile's power is fixed when the course is generated (`type` 1..10); the colour blend over tiles
+  80–99 of a world is visual only. The ten powers: 1 Calm (none), 2 Water (slide after landing), 3 Spring
+  (auto-bounce over the next tile), 4 Turbo (forward burst), 5 Electric (fuse → zap; chained jumps off earn
+  a growing bonus), 6 Crumble (cracks, then breaks away for good), 7 Lava (jump almost immediately or it
+  erupts), 8 Bubblegum (sticky, shorter next jump), 9 Moon (higher, floatier jump; +50 one-time first-hit
+  bonus) and 10 Shadow (black tile with white glowing edges, fades in when the ball is near, mixes all ten
+  powers). About 80% of tiles use the world's own power and 20% remix an earlier one; rare white star tiles
+  (world 2+) charge a one-time shield that rescues the ball from one fall. Every special tile carries a
+  symbol on a dark round badge, and Electric/Crumble/Lava show a fuse bar.
+- Fairness: clear gap = 60% of the average length of neighbouring tiles, hardest normal jump = 80% of the
+  maximum jump, tiles never touch or overlap. At generation, Bubblegum gaps are capped to the short jump and
+  every power's forced/shortened jump is reach-checked (next tile slid sideways or the power downgraded). At
+  runtime, a timed tile's fuse only drains while the next tile is actually reachable from where the ball
+  stands (otherwise the bar freezes and blinks, then resumes with the remaining time), and a Spring only
+  auto-bounces when the bounce can land on the next tile or the one after it. `N` is not bound in game;
+  `skipLevel` remains only as a console/test hook on `__glowstepHost`.
+- Checkpoints, combo and persistence: tiles 10, 20, …, 990 are gold-marked blue checkpoints (every world
+  start 100, 200, …, 900 included); first landing saves a resume point (`seed`, tile, points). The loss
+  overlay shows best/reached tiles and offers **Resume Level L** plus **Restart run** when a checkpoint
+  exists, or **Try again** otherwise; loss titles reflect the cause (Zapped!, Burned!, Crumbled!, Lost in
+  the glow). Resuming rebuilds the identical seeded course from the checkpoint; winning without resuming a
+  checkpoint adds +500 points. Quick new-tile landings build a combo multiplier (up to ×5) and raise chime
+  pitch; Moon bonuses pay once per tile. Best score (`glowstep-best`) and the Effects toggle
+  (`glowstep-fx`) persist in `localStorage`. A resize that changes screen geometry rebuilds the same course
+  at the current score instead of resetting the run.
 
 ## Build
 
@@ -71,7 +81,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.6 -VersionCode 7
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.7 -VersionCode 8
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web

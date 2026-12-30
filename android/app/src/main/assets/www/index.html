@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <title>Glowstep — 100 Tiles</title>
+  <title>Glowstep — 1000 Tiles</title>
   <script>
     (function(){var d=document.documentElement,n=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;if(n){d.classList.add('native');var mf=document.querySelector('link[rel="manifest"]');if(mf)mf.parentNode.removeChild(mf);}var m='';try{m=localStorage.getItem('glowstep-controls')||''}catch(e){}if(m!=='touch'&&m!=='buttons'){m=n||(window.matchMedia&&matchMedia('(pointer: coarse)').matches)?'touch':'buttons'}if(d.dataset)d.dataset.controls=m;})();
   </script>
@@ -131,14 +131,14 @@
     <section class="game" aria-label="Glowstep game">
       <canvas id="game" width="960" height="540"></canvas>
       <div class="hud">
-        <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 100</strong><div class="progress"><i id="bar"></i></div></div>
-        <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Energy: standard</small></div>
+        <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 1000</strong><div class="progress"><i id="bar"></i></div></div>
+        <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Power: Calm</small></div>
         <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
       </div>
       <div class="combo-badge" id="comboBadge" aria-hidden="true">Combo ×1</div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
       <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Effects</span><button id="fxToggle">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
-      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button></div></div></div>
+      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button></div></div></div>
       <div class="touch-hint" id="touchHint" aria-hidden="true"><span>Hold or drag left</span><span>Tap or swipe up to jump</span><span>Hold or drag right</span></div>
     </section>
     <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
@@ -157,21 +157,129 @@
     let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicPump=null, musicNext=0, musicStep=0, held={left:false,right:false};
     let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null;
     let best=0, checkpoint=null, checkpointUsed=false, runSeed=0, runTime=0, combo=0, comboMult=1, lastScoreTime=-99, jumpBuffer=0, coyote=0, ballSquash=0, shake=0, fxEnabled=true, lastEnd='';
+    let shield=false, elecChain=0, lastSafe=0, prewarmAt=0;   // star shield charge, Electric chain counter, last tile stood on, sprite prewarm cursor
     let rafId=0, lastMusicPump=0;
     const touchHeld={left:false,right:false}, activePointers=new Map();
 
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
-    let GRAVITY=1600, jumpVel=566, boostJumpVel=851, hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82;
+    let GRAVITY=1600, jumpVel=566, moonJumpVel=900, springVel=900, bubbleJumpVel=560, bubbleGentleJumpVel=640;
+    let hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82, jumpApex=0;
+
+    /* =====================================================================
+       STEP 1 CONFIG — tile size, spacing, jump reach and sideways movement.
+       Everything that controls tile lengths, how far apart tiles sit, how
+       high the ball can jump and how fast it moves sideways lives here.
+       ===================================================================== */
+    const SPACING = {
+      // ---- Tile size (world units, before screen scale `wf` and the level's width multiplier) ----
+      WIDTH_MIN: 84, WIDTH_MAX: 118,              // normal tile length range
+      FAST_WIDTH_MIN: 118, FAST_WIDTH_MAX: 156,   // fast (longer, quicker) tile length range
+      HEIGHT: 18, FAST_HEIGHT: 20,                // tile thickness (drawn below its top surface); tall enough for clear symbols
+      HOME_WIDTH: 140, HOME_HEIGHT: 20,           // stationary start tile
+      BREATHER_WIDTH_MULT: 1.12,                  // breather / intro tiles are a little longer
+      CHECKPOINT_WIDTH_MULT: 1.08,                // checkpoints are a little longer
+      MIN_WIDTH: 48, EDGE_MARGIN: 10,             // tiles stay between x = EDGE_MARGIN and W - width - EDGE_MARGIN
+      OFFSET_MAX: 150, OFFSET_SPAN: 0.30,         // sideways placement around previous tile: min(OFFSET_MAX, W * OFFSET_SPAN)
+
+      // ---- Vertical spacing ----
+      // "Clear gap" = empty space from the underside of the upper tile to the top surface of the tile below it.
+      // clear gap = TILE_GAP_RATIO × (average length of the two neighbouring tiles) × (1 ± TILE_GAP_JITTER × gapSpread)
+      TILE_GAP_RATIO: 0.60,                       // 60% of tile length — the single knob for overall spacing
+      TILE_GAP_JITTER: 0.05,                      // ±5% variation (narrowed by a level's gapSpread; 0 = exact ratio)
+      MIN_TILE_CLEARANCE: 10,                     // hard floor: tiles can never touch or overlap
+
+      // ---- Jump reach ----
+      // Max jump height (apex) = (largest gap in the course × JUMP_HEIGHT_MARGIN) / MAX_JUMP_USAGE, so the
+      // hardest jump of every course uses at most MAX_JUMP_USAGE (80%) of the ball's maximum jump.
+      MAX_JUMP_USAGE: 0.80,
+      JUMP_HEIGHT_MARGIN: 1.0,                    // extra headroom on top of the 80% rule
+      MAX_JUMP_AIRTIME: 0.58,                     // seconds for the hardest gap jump (up to that gap and back down); gravity is solved from it (0 = use GRAVITY_FALLBACK)
+      GRAVITY_FALLBACK: 1600,                     // gravity used only when MAX_JUMP_AIRTIME is 0
+      // Power jump velocities (Moon, Spring, Bubblegum) are derived from jumpApex in POWERS below.
+
+      // ---- Ball sideways movement (scaled by hs = gapAvg / H_SPEED_REF_GAP, clamped) ----
+      H_ACCEL_BASE: 1050,                         // horizontal acceleration while left/right is held
+      H_MAX_BASE: 300,                            // horizontal speed cap
+      H_SPEED_REF_GAP: 85,                        // average top-to-top gap at which the two values above apply unscaled
+      H_SPEED_MIN_SCALE: 0.8, H_SPEED_MAX_SCALE: 1.5,
+      H_VX_DRAG: 0.001,                           // ball.vx is multiplied by H_VX_DRAG^dt every second (higher = quicker stop)
+
+      // ---- Tile sideways movement (patrol sweeps), as fractions of the world width ----
+      TILE_BASE_SPAN: 0.20,                       // sweep=1 tile at level-1 pace
+      TILE_SWEEP_MAX: 1.70,                       // fastest patrol sweep
+      TILE_MAX_SPAN: 0.50,                        // hard ceiling: half a screen per second
+      TILE_TURN_SPAN: 0.035,                      // soft turnaround zone in front of each wall
+      SWEEP_NORMAL_MIN: 0.78, SWEEP_NORMAL_MAX: 1.02, SWEEP_NORMAL_FLOOR: 0.55, SWEEP_NORMAL_CAP: 1.15,
+      SWEEP_FAST_MIN: 1.45, SWEEP_FAST_MAX: 1.70, SWEEP_FAST_FLOOR: 0.75, SWEEP_FAST_CAP: 1.70,
+      SWEEP_BREATHER_MULT: 0.88, SWEEP_SOLID_MULT: 0.92, SWEEP_SOLID_CAP: 0.95, // solid = checkpoint / goal
+      FAST_BREATHER_ODDS_MULT: 0.18               // breathers are much less likely to be fast tiles
+    };
+
+    /* =====================================================================
+       TILE POWERS CONFIG — world length, the 10 colour levels, and every
+       power timing / strength. Colour blending is visual only; a tile's
+       `type` (its power) is fixed when the course is generated.
+       ===================================================================== */
+    const GAME = {
+      TILES: 1000,                 // tiles 1..1000 (+ home tile 0); landing on tile 1000 completes the run
+      LEVELS: 10,                  // 10 colour levels, one power each
+      TILES_PER_LEVEL: 100,        // level L's colour covers scores (L-1)*100 .. L*100-1; landing on 100 starts level 2
+      BLEND_FROM: 80,              // tiles 80..99 of a level blend tiles + background into the next level's colour (by player score)
+      BLEND_STEPS: 8,              // quantised tile blend steps (limits sprite variants during the blend window)
+      BG_BLEND_STEPS: 24,          // background blend steps
+      ACTIVE_BACK: 12, ACTIVE_AHEAD: 26, // only tiles this far behind / ahead of the player are drawn and sprite-prewarmed
+      SPRITE_CACHE: 140,           // max cached tile sprites
+      SPRITE_PREWARM_STEP: 4       // re-prewarm the nearby window after this many new tiles
+    };
+    // Signature colour of each power / level (tile colour + background colour).
+    const PALETTE = {
+      1:{ tile:'#2F6BFF', bg:'#0B1E4D' },   // Blue Calm
+      2:{ tile:'#14C8C8', bg:'#06393D' },   // Blue-green Water
+      3:{ tile:'#2ECC71', bg:'#0C3B22' },   // Green Spring
+      4:{ tile:'#A4E035', bg:'#2C3D0C' },   // Lime Turbo
+      5:{ tile:'#FFD93D', bg:'#5C4A00' },   // Yellow Electric
+      6:{ tile:'#FF922B', bg:'#4D2500' },   // Orange Crumble
+      7:{ tile:'#FF4D4D', bg:'#4A0E12' },   // Red Lava
+      8:{ tile:'#FF4FA3', bg:'#4A0C2E' },   // Pink Bubblegum
+      9:{ tile:'#9B5CFF', bg:'#23104A' },   // Purple Moon
+      10:{ tile:'#15151F', bg:'#050508' }   // Black Shadow (white glowing edges)
+    };
+    const POWER_NAMES=['','Calm','Water','Spring','Turbo','Electric','Crumble','Lava','Bubblegum','Moon','Shadow'];
+    // Every power timing and strength lives here. Apex multipliers are relative to the normal max jump height (jumpApex).
+    const POWERS = {
+      REMIX_CHANCE: 0.20,            // 20% of tiles (after the first 5 of a level) remix a power from an earlier level; 80% use the level's own power
+      INTRO_TILES: 5,                // first 5 tiles of every level: always the level's own power and gentle (wider, smaller offsets, slower sweeps, longer fuses)
+      INTRO_WIDTH_MULT: 1.08,
+      INTRO_OFFSET_MULT: 0.55,
+      INTRO_SWEEP_MULT: 0.84,
+      INTRO_FUSE_MULT: 1.6,          // Electric / Lava / Crumble timers last longer on intro tiles
+      STAR: { CHANCE: 0.025, MIN_GAP: 22, PITY_GAP: 70 }, // rare white star tile: one-time shield against a fall
+      WATER: { SLIDE_MULT: 0.55, SLIDE_DECAY: 0.03, STEER_CANCEL: 0.0004, MIN_DIR_VX: 24 }, // slide speed = hMax × SLIDE_MULT, decays by SLIDE_DECAY^dt
+      SPRING: { APEX_MULT: 1.60 },   // automatic bounce; apex = jumpApex × APEX_MULT (clears the next tile)
+      TURBO: { SPEED_MULT: 1.70, DECAY: 0.02, MIN_DIR_VX: 24 }, // burst speed = hMax × SPEED_MULT, decays by DECAY^dt
+      ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12 }, // stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus
+      CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY and falls away
+      LAVA: { FUSE: 0.34, OUT_TIME: 0.70, REACH_USE: 0.80 },    // jump almost immediately; the fuse time is counted in the generator's reach check
+      BUBBLEGUM: { JUMP_APEX_MULT: 0.62, GENTLE_APEX_MULT: 0.80, STICK_VX_MULT: 0.5, GAP_SAFE_USE: 0.88 }, // sticky; next jump is shorter, so the gap after it is capped
+      MOON: { JUMP_APEX_MULT: 1.55, GRAVITY_MULT: 0.55 },       // floaty: higher jump, lower gravity until the next landing
+      SHADOW: { REVEAL_NEAR: 1.05, REVEAL_FAR: 2.30, MIN_ALPHA: 0.05 }, // concealed Shadow tiles fade in when the ball is within these × jumpApex distances
+      REACH_SAFE: 0.92,              // generator reach checks require needed sideways travel ≤ REACH_SAFE × available travel
+      DOWNGRADE_ON_FAIL: true,       // if a power tile still fails its reach check, it becomes a safe Calm tile
+      // Runtime fairness gate (tiles patrol, so a landing that is fine in the generated layout can be out of reach at
+      // the moment a fuse runs out or a Spring fires):
+      //  - a timed tile's fuse only drains while the ball is standing on it and could actually jump to the next tile
+      //    right now; if the next tile has patrolled out of reach the fuse pauses (slow-blinking bar) and resumes
+      //    with the full remaining time as soon as the jump is possible again;
+      //  - a Spring only auto-bounces when the bounce can land on the next tile or the one after it, otherwise the
+      //    ball sticks and jumps off normally.
+      FAIR: { LAND_PAD: 26 }  // LAND_PAD: px of margin inside the landing tile's edges the ball's reach must overlap
+    };
     // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop. The pace rises every
     // level along a concave curve (quarter sine) and becomes straight at Vmax from level 6 on. Vmax is derived
     // from the hard ceiling (half a screen per second) so the fastest tile reaches it exactly and never exceeds it.
-    const TILE_BASE_SPAN=.20;       // fraction of the world width per second for a sweep=1 tile at level 1
-    const TILE_SWEEP_MAX=1.70;      // fastest patrol sweep; a sweep TILE_SWEEP_MAX tile at Vmax pace touches the ceiling
-    const TILE_MAX_SPAN=.50;        // hard ceiling: no tile may ever cross more than half the screen per second
-    const TILE_PACE_MAX=TILE_MAX_SPAN/(TILE_BASE_SPAN*TILE_SWEEP_MAX); // Vmax pace (≈1.47x) where the curve levels off
+    const TILE_PACE_MAX=SPACING.TILE_MAX_SPAN/(SPACING.TILE_BASE_SPAN*SPACING.TILE_SWEEP_MAX); // Vmax pace (≈1.47x) where the curve levels off
     const TILE_VMAX_LEVEL=6;        // level at which the curve reaches Vmax; later levels stay flat (straight) at Vmax
-    const TILE_TURN_SPAN=.035;      // soft turnaround zone in front of each wall
     const TRAIL_LEN=15;
     const RENDER_TIERS=[1,.8,.64,.5]; // adaptive render-quality steps (frame-time driven)
     const MIN_FRAME_MS=9.5;         // redraw cap: on 120Hz+ panels render alternate vsyncs (≈60-72fps, half the GPU load)
@@ -182,7 +290,7 @@
 
     /* ---------- tunables: checkpoints, combo, feel, audio, level variety ---------- */
     const TUNE = {
-      CHECKPOINT_EVERY: 10,          // checkpoint tile indices: 10, 20, ..., 90
+      CHECKPOINT_EVERY: 10,          // checkpoint tile indices: 10, 20, ..., 990 (includes every level start 100, 200, ..., 900)
       NO_CHECKPOINT_BONUS: 500,      // points added on a win with no checkpoint resume
       BEST_KEY: 'glowstep-best',     // localStorage key for best tile progress
       FX_KEY: 'glowstep-fx',         // localStorage key for screen shake / particles
@@ -196,36 +304,38 @@
       REVERSE_ASSIST: 1.85,          // extra acceleration when steering against current vx
       SQUASH_RETURN: 14,             // how fast ball squash/stretch settles
       SHAKE_LAND: 1.3,               // subtle landing shake strength
-      SHAKE_RED: 6.5,                // red trapdoor shake strength
+      SHAKE_POWER: 4.6,              // zap / eruption / crumble shake strength
       SHAKE_CHECKPOINT: 2.2,         // checkpoint shake strength
       MAX_PARTICLES: 96,             // pooled landing particles
       MUSIC_LOOKAHEAD: 2.0,          // seconds of music scheduled ahead of the audio clock
       MUSIC_TICK_MS: 150,            // scheduler timer interval; the game loop also pumps it (throttled)
       MUSIC_PUMP_MS: 100             // minimum gap between game-loop scheduler pumps
     };
-    // Each level is data: tile width, colour odds, fast-tile odds, sweep/pacing multiplier, horizontal offset and gap spread.
-    // Level 9 deliberately eases off after the red-heavy level 8. Levels 2-6 keep the baseline mix while speed rises.
+    // Each level is data: tile width multiplier, fast-tile odds, sweep/pacing multiplier, sideways offset multiplier and gap jitter
+    // spread. The level is named after its power (PALETTE). Width/sweep ease in over the first levels; levels 7-10 each shape
+    // the layout around their power (narrow lava lanes, wide bubblegum catches, calmer moon and shadow hops).
     const LEVEL_STYLES = {
-      1: { name:'Gentle start', width:1.32, purple:.16, red:0, fast:.04, sweep:.68, offset:.60, gapSpread:.30 },
-      2: { name:'Finding rhythm', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
-      3: { name:'Stepping up', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
-      4: { name:'Quickening', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.95, gapSpread:1.00 },
-      5: { name:'Fast lane', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.90, gapSpread:1.00 },
-      6: { name:'Top speed', width:1.00, purple:.12, red:.07, fast:.27, sweep:1.00, offset:.90, gapSpread:1.00 },
-      7: { name:'Narrow lanes', width:.74, purple:.14, red:.07, fast:.27, sweep:1.00, offset:.88, gapSpread:1.00 },
-      8: { name:'Red alert', width:1.00, purple:.13, red:.24, fast:.27, sweep:1.00, offset:1.00, gapSpread:1.00 },
-      9: { name:'Purple calm', width:1.04, purple:.38, red:.02, fast:.14, sweep:.90, offset:1.00, gapSpread:1.00 },
-      10:{ name:'Final push', width:.90, purple:.11, red:.16, fast:.42, sweep:1.00, offset:.95, gapSpread:1.00 }
+      1: { width:1.30, fast:.05, sweep:.68, offset:.60, gapSpread:.30 },  // Calm — gentle, wide start
+      2: { width:1.14, fast:.12, sweep:.84, offset:.85, gapSpread:.60 },  // Water
+      3: { width:1.06, fast:.20, sweep:.94, offset:.95, gapSpread:.90 },  // Spring
+      4: { width:.98, fast:.26, sweep:1.00, offset:1.00, gapSpread:1.00 }, // Turbo
+      5: { width:1.00, fast:.25, sweep:1.00, offset:.95, gapSpread:1.00 }, // Electric
+      6: { width:1.00, fast:.22, sweep:1.00, offset:.95, gapSpread:1.00 }, // Crumble
+      7: { width:.94, fast:.20, sweep:1.00, offset:.90, gapSpread:1.00 },  // Lava — slightly narrower lanes
+      8: { width:1.08, fast:.14, sweep:.95, offset:.90, gapSpread:.90 },  // Bubblegum — wider catches
+      9: { width:1.04, fast:.16, sweep:.92, offset:.95, gapSpread:.85 },  // Moon
+      10:{ width:.96, fast:.28, sweep:1.00, offset:.95, gapSpread:1.00 }   // Shadow
     };
     const particles=[]; for(let i=0;i<TUNE.MAX_PARTICLES;i++)particles.push({on:false,x:0,y:0,vx:0,vy:0,life:0,max:1,size:2,color:'#55e7ff'});
+    const popups=[]; for(let i=0;i<8;i++)popups.push({on:false,x:0,y:0,text:'',color:'#fff',life:0,max:1});
 
     function makeRng(seed){ let s=seed>>>0; return function(){ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^(s>>>15),1|s); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; }; }
     function rngRange(rng,a,b){ return a+rng()*(b-a); }
     function quant4(v){ return Math.round(v/4)*4; }
-    function levelForScore(s){ return Math.min(10,Math.floor(s/10)+1); }
+    function levelForScore(s){ return clamp(Math.floor(s/GAME.TILES_PER_LEVEL)+1,1,GAME.LEVELS); }
     function styleFor(lv){ return LEVEL_STYLES[lv]||LEVEL_STYLES[10]; }
     function comboMultiplier(c){ return Math.min(TUNE.COMBO_MAX_MULT,1+Math.floor(Math.max(0,c-1)/TUNE.COMBO_STEP)); }
-    function loadBest(){ try{return Math.min(100,Math.max(0,parseInt(localStorage.getItem(TUNE.BEST_KEY)||'0',10)||0));}catch(e){return 0;} }
+    function loadBest(){ try{return Math.min(GAME.TILES,Math.max(0,parseInt(localStorage.getItem(TUNE.BEST_KEY)||'0',10)||0));}catch(e){return 0;} }
     function saveBest(v){ try{localStorage.setItem(TUNE.BEST_KEY,String(v));}catch(e){} }
     function loadFx(){ try{return localStorage.getItem(TUNE.FX_KEY)!=='off';}catch(e){return true;} }
     function saveFx(v){ try{localStorage.setItem(TUNE.FX_KEY,v?'on':'off');}catch(e){} }
@@ -240,6 +350,50 @@
     }
     function hideToast(){ if(toastTimer){clearTimeout(toastTimer);toastTimer=null;} if(toastEl)toastEl.classList.remove('show'); }
 
+    /* ---------- powers: fixed tile type, colour blending and helpers ---------- */
+    // A tile's `type` (1..10) is fixed at generation and never changes; colour blending is only visual.
+    // Shadow tiles (type 10) also carry a mixed-in `mix` power drawn from all ten powers: powerOf() is the behaviour.
+    function powerOf(p){ return p.type===10?(p.mix||10):p.type; }
+    // Colour helpers: tile/background colours are blended in sRGB between the current and next level palettes.
+    function hexRgb(h){ const n=parseInt(h.slice(1),16); return [(n>>16)&255,(n>>8)&255,n&255]; }
+    function rgbHex(r,g,b){ const c=v=>('0'+clamp(Math.round(v),0,255).toString(16)).slice(-2); return '#'+c(r)+c(g)+c(b); }
+    function mixHex(a,b,t){ const A=hexRgb(a),B=hexRgb(b); t=clamp(t,0,1); return rgbHex(A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t); }
+    // Blend progress (0..1) from the player's position: 0 until tile 79 of a level, rising over tiles 80..99 to the next colour.
+    function blendAtScore(s){
+      const lv=levelForScore(s);
+      if(lv>=GAME.LEVELS) return 0;
+      const local=s-(lv-1)*GAME.TILES_PER_LEVEL;                 // 0..99
+      return clamp((local-(GAME.BLEND_FROM-1))/((GAME.TILES_PER_LEVEL-1)-(GAME.BLEND_FROM-1)),0,1);
+    }
+    // World colour = the level's palette, blending toward the next level's palette by the player's position (tiles 80..100).
+    let worldLevel=1, worldBlend=0, worldBlendQ=0, worldKey='', worldBgKey='';
+    // Colours for one tile body under the current world colour (hit tiles are brighter). Star tiles override the type colour.
+    function tileVisual(p){
+      if(p.star) return { star:true, dark:false, c0:'#b9c9e8', c1:p.hit?'#ffffff':'#f2f7ff', c2:'#a9bfe6', glow:'#cfe9ff', key:'star'+(p.hit?'h':'') };
+      const lv=worldLevel;
+      let col=PALETTE[p.type].tile;
+      if(lv<GAME.LEVELS&&worldBlendQ>0) col=mixHex(col,PALETTE[lv+1].tile,worldBlendQ);
+      const cb=hexRgb(col), dark=(cb[0]*0.3+cb[1]*0.59+cb[2]*0.11)<46;   // black Shadow look (type 10 or blending into it)
+      // Landed tiles brighten a little. Dark tiles only lift slightly so they stay black with white glowing edges.
+      if(p.hit) col=mixHex(col,'#ffffff',dark?0.08:0.34);
+      let c0,c1,c2,glow;
+      if(dark){ c0='#0b0b13'; c1=col; c2='#11111a'; glow='#ffffff'; }   // Shadow: black tile, white glowing edges
+      else{ c0=mixHex(col,'#000000',0.44); c1=col; c2=mixHex(col,'#000000',0.2); glow=col; }
+      return { star:false, dark, c0, c1, c2, glow, key:(dark?'k':'c')+c0+c1+c2 };
+    }
+    function updateWorldColour(force){
+      const lv=levelForScore(score), b=blendAtScore(score);
+      const bq=Math.round(b*GAME.BLEND_STEPS)/GAME.BLEND_STEPS, bgb=Math.round(b*GAME.BG_BLEND_STEPS)/GAME.BG_BLEND_STEPS;
+      const key=lv+'|'+bq, bgk=lv+'|'+bgb;
+      const tileChanged=key!==worldKey, bgChanged=force||bgk!==worldBgKey||!bgLayer;
+      worldLevel=lv; worldBlend=b; worldBlendQ=bq; worldKey=key; worldBgKey=bgk;
+      if(bgChanged)buildBackground(lv,bgb);
+      // Blend step moved: every tile takes its new colour from the same world blend, so drop the baked sprites (cheap —
+      // happens at most BLEND_STEPS times per level; sprites rebuild lazily / via the nearby prewarm).
+      if(tileChanged&&tiles)for(let i=0;i<tiles.length;i++)tiles[i].sprite=null;
+      return { tileChanged, bgChanged };
+    }
+
     // Speed curve: pace grows every level from 1 to TILE_VMAX_LEVEL with a smooth quarter-sine ease-out
     // (increments shrink each level: about +14%, +13%, +10%, +7%, +2%, horizontal tangent at the top)
     // and is constant (straight) at Vmax afterwards.
@@ -248,20 +402,159 @@
       return 1+(TILE_PACE_MAX-1)*Math.sin(Math.PI/2*t);
     }
 
+    // Sideways ball control scales with the average gap of the current course (see SPACING.H_SPEED_REF_GAP).
+    function applyHorizontalScale(){
+      const hs=clamp(gapAvg/SPACING.H_SPEED_REF_GAP,SPACING.H_SPEED_MIN_SCALE,SPACING.H_SPEED_MAX_SCALE);
+      hAccel=SPACING.H_ACCEL_BASE*hs; hMax=SPACING.H_MAX_BASE*hs;
+    }
     function updatePhysicsScale(){
-      gapMin=Math.max(64,H/11);
-      gapMax=gapMin+18;
-      gapAvg=gapMin+9;
-      GRAVITY=1600;
-      jumpVel=Math.sqrt(2*GRAVITY*1.36*gapAvg);
-      boostJumpVel=Math.sqrt(2*GRAVITY*3.1*gapAvg);
-      // Horizontal control scales with the vertical gap scale so the ball can always reach the next
-      // tile, whether the screen is a narrow portrait phone or a wide tablet/desktop.
-      const hs=gapAvg/73;
-      hAccel=1050*hs;
-      hMax=300*hs;
-      tileBase=W*TILE_BASE_SPAN;
-      tileMaxSpeed=W*TILE_MAX_SPAN;
+      // Tile patrol speeds follow the world width. Gaps, jump height and horizontal control depend on the
+      // generated tile lengths, so they are solved per course at the end of init() (see applyCoursePhysics).
+      // A resize without a world change keeps the solved values; only tile patrol speeds are refreshed here.
+      tileBase=W*SPACING.TILE_BASE_SPAN;
+      tileMaxSpeed=W*SPACING.TILE_MAX_SPAN;
+      applyHorizontalScale();
+    }
+
+    // Clear vertical space between the previous tile (top surface at prevY) and the next tile, whose top is at
+    // nextY = prevY - nextH - clearGap. Measured from the underside of the upper tile to the top of the lower one:
+    // TILE_GAP_RATIO × average length of the two neighbours, with a little jitter narrowed by the level's spread.
+    function clearGapFor(prevW, nextW, spread, rng){
+      const len=(prevW+nextW)/2;
+      const jitter=1+(rng()*2-1)*SPACING.TILE_GAP_JITTER*(spread==null?1:spread);
+      return Math.max(SPACING.MIN_TILE_CLEARANCE,len*SPACING.TILE_GAP_RATIO*jitter);
+    }
+
+    // Solves jump physics from the finished course: the largest top-to-top gap uses exactly JUMP_HEIGHT_MARGIN ×
+    // MAX_JUMP_USAGE of the maximum jump height, so every jump in the course is possible and uses ≤ 80% of it.
+    // Gravity is solved from MAX_JUMP_AIRTIME so the hardest jump takes that long from launch to landing, which
+    // keeps the jump snappy even though the gaps are larger. Horizontal control scales with the average gap.
+    // Power jumps are derived from the same numbers (see POWERS), so the 80% rule stays the yardstick.
+    function applyCoursePhysics(maxGap, gapSum, gapCount){
+      jumpApex=Math.max(1,maxGap*SPACING.JUMP_HEIGHT_MARGIN/SPACING.MAX_JUMP_USAGE);
+      if(SPACING.MAX_JUMP_AIRTIME>0){
+        const k=1+Math.sqrt(Math.max(0,1-SPACING.MAX_JUMP_USAGE));
+        GRAVITY=2*jumpApex*k*k/(SPACING.MAX_JUMP_AIRTIME*SPACING.MAX_JUMP_AIRTIME);
+      }else GRAVITY=SPACING.GRAVITY_FALLBACK;
+      jumpVel=Math.sqrt(2*GRAVITY*jumpApex);
+      moonJumpVel=jumpVel*Math.sqrt(POWERS.MOON.JUMP_APEX_MULT);
+      springVel=jumpVel*Math.sqrt(POWERS.SPRING.APEX_MULT);
+      bubbleJumpVel=jumpVel*Math.sqrt(POWERS.BUBBLEGUM.JUMP_APEX_MULT);
+      bubbleGentleJumpVel=jumpVel*Math.sqrt(POWERS.BUBBLEGUM.GENTLE_APEX_MULT);
+      gapAvg=gapCount>0?gapSum/gapCount:gapAvg;
+      applyHorizontalScale();
+    }
+    function lavaFuseFor(p){ return POWERS.LAVA.FUSE*(p.intro?POWERS.INTRO_FUSE_MULT:1); }
+    function bubbleVelFor(p){ return p.intro?bubbleGentleJumpVel:bubbleJumpVel; }
+
+    /* ---------- runtime reach checks (keep forced powers fair while tiles patrol) ---------- */
+    // Tile x after t seconds of patrolling (the patrol loop of update(), integrated in 1/60 s steps).
+    function tileXAfter(p,t){
+      const S=SPACING, min=S.EDGE_MARGIN, max=W-p.w-S.EDGE_MARGIN, turn=W*S.TILE_TURN_SPAN;
+      const v=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
+      let x=p.x, dir=p.dir, rem=t, guard=0;
+      while(rem>1e-6&&guard++<200){
+        const edge=Math.min(x-min,max-x); let sp=v;
+        if(edge<turn){const k=clamp(edge/turn,0,1);sp*=.3+.7*k*k*(3-2*k);}
+        const st=Math.min(1/60,rem); x+=dir*sp*st;
+        if(x<=min){x=min;dir=1;}else if(x>=max){x=max;dir=-1;}
+        rem-=st;
+      }
+      return clamp(x,min,max);
+    }
+    // Ball centre x after t seconds in the air launched at x with horizontal speed vx, holding dir (-1 / 0 / +1).
+    // Mirrors the air control of update(): a jump clears slide / burst, so only vx carries into the flight.
+    function ballAirX(x,vx,dir,t){
+      const n=Math.max(1,Math.ceil(t*60)), r=ball.r;
+      for(let i=0;i<n;i++){
+        const st=Math.min(1/60,t-i/60);
+        if(dir!==0){const rev=(dir<0&&vx>0)||(dir>0&&vx<0); vx+=dir*hAccel*(rev?TUNE.REVERSE_ASSIST:1)*st;}
+        vx=clamp(vx*Math.pow(SPACING.H_VX_DRAG,st),-hMax,hMax);
+        x=clamp(x+vx*st,r,W-r);
+      }
+      return x;
+    }
+    // True when a jump launched right now from tile `from` (speed v, gravity g, ball where it is) can come down on
+    // `target` as it patrols: the reachable landing interval must overlap the tile when the ball arrives.
+    function canLandOn(target,from,v,g){
+      if(!target||target.broken||target.out>0)return false;
+      const t=airTime(v,g,from.y-target.y); if(t<0)return false;
+      const tx=tileXAfter(target,t), pad=POWERS.FAIR.LAND_PAD;
+      const lo=ballAirX(ball.x,ball.vx,-1,t), hi=ballAirX(ball.x,ball.vx,1,t);
+      return Math.min(hi,tx+target.w-pad)>Math.max(lo,tx+pad);
+    }
+    // Timed tiles (5 / 6 / 7): can the ball jump off to the next tile right now?
+    function canLeaveTo(p){ const next=tiles[p.index+1]; return next?canLandOn(next,p,jumpVel,GRAVITY):true; }
+    // Spring (3): would the automatic bounce land on the next tile or the one after it?
+    function springCanLand(p){ return canLandOn(tiles[p.index+1],p,springVel,GRAVITY)||canLandOn(tiles[p.index+2],p,springVel,GRAVITY); }
+
+    /* ---------- power reach checks (run when the course is generated) ---------- */
+    // Sideways distance covered from a standstill in t seconds while holding a direction (same drag model as update()).
+    function hTravel(t,fromVx){ const k=-Math.log(SPACING.H_VX_DRAG), a=hAccel; return (fromVx||0)*(1-Math.exp(-k*t))/k+(a/k)*(t-(1-Math.exp(-k*t))/k); }
+    // Flight time to climb dTop units (top-to-top gap) launching at v with gravity g; -1 when the launch cannot reach that height.
+    function airTime(v,g,dTop){ const d=Math.max(0,dTop), disc=v*v-2*g*d; return disc<0?-1:(v+Math.sqrt(disc))/g; }
+    // Sideways clearance needed to jump from tile A to tile B (current positions, ball radius 16 on both sides).
+    function reachNeed(A,B){ return Math.min(Math.max(0,(B.x-16)-(A.x+A.w)),Math.max(0,A.x-(B.x+B.w+16))); }
+    // Ensures the jump A->B fits the safe reach envelope, sliding B toward A when needed. Returns true when it fits.
+    function fitReach(A,B,v,g,extraTime){
+      for(let pass=0;pass<3;pass++){
+        const t=airTime(v,g,A.y-B.y); if(t<0)return false;
+        const avail=hTravel(t+(extraTime||0),0)*POWERS.REACH_SAFE;
+        const need=reachNeed(A,B);
+        if(need<=avail)return pass>0?'fitted':true;
+        const over=need-avail, ac=A.x+A.w/2, bc=B.x+B.w/2, dir=bc>=ac?1:-1;
+        B.x=clamp(B.x-dir*over,SPACING.EDGE_MARGIN,W-B.w-SPACING.EDGE_MARGIN);
+      }
+      const t=airTime(v,g,A.y-B.y);
+      return t>=0&&reachNeed(A,B)<=hTravel(t+(extraTime||0),0)*POWERS.REACH_SAFE;
+    }
+    let powerAudit={checks:0,fitted:0,failed:0,downgraded:0,shifted:0,bubbleGapMax:0};
+    // Vertical guarantee for Bubblegum (power 8): the jump after landing on it is shorter, so the gap above it is capped
+    // to the short jump's safe apex use. B and every later tile shift down together, leaving all other clearances intact.
+    function enforceBubbleGaps(){
+      for(let j=0;j<tiles.length-1;j++){
+        const A=tiles[j], B=tiles[j+1];
+        if(powerOf(A)!==8) continue;
+        const apex=bubbleVelFor(A)*bubbleVelFor(A)/(2*GRAVITY);
+        const limit=apex*POWERS.BUBBLEGUM.GAP_SAFE_USE;
+        if(limit<B.h+SPACING.MIN_TILE_CLEARANCE+2){ A.type=1; A.mix=0; A.star=false; A.sprite=null; powerAudit.downgraded++; continue; }
+        const gap=A.y-B.y;
+        if(gap>limit+0.001){
+          const delta=gap-limit;
+          for(let k=j+1;k<tiles.length;k++)tiles[k].y+=delta;
+          powerAudit.shifted++; if(delta>powerAudit.bubbleGapMax)powerAudit.bubbleGapMax=delta;
+        }
+      }
+    }
+    // For every tile, checks the jump(s) its power forces or shortens against the next tile(s) and moves the next tile
+    // sideways (or, as a last resort, turns the power tile into a safe Calm tile) until the landing is reachable.
+    //  - Moon (9): longer, floatier jump.  - Bubblegum (8): shorter next jump (gap already capped by enforceBubbleGaps).
+    //  - Lava (7): must jump within its fuse, so the fuse time counts toward the reach.  - Spring (3): auto-bounce, and both
+    //    the next tile and the tile after it must be reachable with the bounce.  - Everything else: normal jump.
+    function validateReach(){
+      const n=tiles.length;
+      const check=function(A,B,v,g,extra){
+        if(!B)return true;
+        powerAudit.checks++;
+        const r=fitReach(A,B,v,g,extra);
+        if(r===true)return true;
+        if(r==='fitted'){ powerAudit.fitted++; return true; }
+        powerAudit.failed++;
+        if(POWERS.DOWNGRADE_ON_FAIL&&powerOf(A)!==1&&A.index>0){
+          A.type=1; A.mix=0; A.star=false; A.sprite=null; powerAudit.downgraded++;
+          if(fitReach(A,B,jumpVel,GRAVITY,0))return true;
+        }
+        return false;
+      };
+      for(let j=0;j<n-1;j++){
+        const A=tiles[j], B=tiles[j+1], pw=powerOf(A);
+        let v=jumpVel, g=GRAVITY, extra=0;
+        if(pw===9){ v=moonJumpVel; g=GRAVITY*POWERS.MOON.GRAVITY_MULT; }
+        else if(pw===8){ v=bubbleVelFor(A); }
+        else if(pw===7){ extra=lavaFuseFor(A)*POWERS.LAVA.REACH_USE; }
+        check(A,B,v,g,extra);
+        if(powerOf(A)===3){ const C=tiles[j+2]; if(C)check(A,C,springVel,GRAVITY,0); }
+      }
     }
 
     /* ---------- game state ---------- */
@@ -269,104 +562,98 @@
       opts=opts||{};
       runSeed=(opts.seed!=null?opts.seed>>>0:nextSeed())>>>0;
       const rng=makeRng(runSeed);
-      const startIndex=clamp(Math.round(opts.startIndex||0),0,100);
+      const startIndex=clamp(Math.round(opts.startIndex||0),0,GAME.TILES);
       score=startIndex; points=opts.points||0; level=levelForScore(score); tilePace=tilePaceAt(level);
       runTime=0; combo=0; comboMult=1; lastScoreTime=-99; jumpBuffer=0; coyote=0; ballSquash=0; shake=0; lastEnd='';
+      shield=!!opts.shield; elecChain=0; lastSafe=startIndex; lastCause='';
       checkpoint=opts.checkpoint||null; checkpointUsed=!!opts.checkpointUsed;
       for(let pi=0;pi<particles.length;pi++)particles[pi].on=false;
+      for(let pi=0;pi<popups.length;pi++)popups[pi].on=false;
       const startY=H-58;
       const trail=[];for(let i=0;i<TRAIL_LEN;i++)trail.push({x:0,y:0,a:0});
       tiles=[];
-      let prevX=W/2-70, prevY=startY, prevW=140;
-      tiles.push({x:prevX,y:prevY,w:140,h:18,index:0,hit:true,kind:'blue',disabled:false,fast:false,sweep:0,dir:1,dx:0,home:true,checkpoint:false,goal:false,sprite:null});
+      const S=SPACING, P=POWERS, T=GAME.TILES, L=GAME.TILES_PER_LEVEL;
+      let prevX=W/2-S.HOME_WIDTH/2, prevY=startY, prevW=S.HOME_WIDTH;
+      const mkTile=function(o){
+        o.hit=!!o.hit; o.star=!!o.star; o.mix=o.mix||0; o.intro=!!o.intro; o.dx=0; o.dir=o.dir||1;
+        o.fuse=0; o.fuseMax=0; o.pause=false; o.out=0; o.broken=false; o.fallY=0; o.fallV=0; o.sprite=null; o.shakeT=0;
+        return o;
+      };
+      tiles.push(mkTile({x:prevX,y:prevY,w:S.HOME_WIDTH,h:S.HOME_HEIGHT,index:0,hit:true,type:1,star:false,mix:0,sweep:0,home:true,checkpoint:false,goal:false}));
       const wf=clamp((W/400)*.6,1,1.5);       // wider tiles on wide screens, phone-sized tiles on phones
-      const startOff=Math.min(150,W*.3);
-      const recentRed=[];
-      let i=1;
-      while(i<=108){
+      const startOff=Math.min(S.OFFSET_MAX,W*S.OFFSET_SPAN);
+      // Vertical gap statistics for this course (top surface to top surface), used to solve the jump physics.
+      let i=1, maxGap=0, gapSum=0, gapCount=0, lastStar=-999; gapMin=Infinity; gapMax=0;
+      const noteGap=function(d){ if(d<=0)return; if(d>maxGap)maxGap=d; if(d<gapMin)gapMin=d; if(d>gapMax)gapMax=d; gapSum+=d; gapCount++; };
+      while(i<=T){
         const lv=levelForScore(i), st=styleFor(lv);
-        const gate=i%10;
-        // Every new level opens with two gentler tiles; checkpoints and the goal are always solid blue.
-        const breather=gate===1||gate===2;
-        const isCheckpoint=gate===0&&i>=10&&i<=90;
-        const isGoal=i===100;
-        // Variety guarantees: level 8 (Red alert) always gets two fair trap pairs; level 9 (Purple calm) has three
-        // guaranteed purple boosts, no traps near its end and low red odds; level 10 (Final push) ends on two trap
-        // pairs, the last one bypassed by the goal tile itself. Red tiles are always spaced 6+ indices apart so a
-        // mis-triggered trap can never disable the catch tile beneath the next trap.
-        const forcedRed=(lv===8&&(gate===3||gate===9))||(lv===10&&(gate===3||gate===9));
-        const forcedPurple=lv===9&&(gate===3||gate===6||gate===9);
-        const calmRedGuard=(lv===7&&gate>=8)||(lv===9&&gate>=8);
-        const noRedZone=breather||isCheckpoint||isGoal||i<3||i>=108||forcedPurple||calmRedGuard;
-        const redBlocked=noRedZone||recentRed.some(function(idx){return i-idx<6;});
-        const redChance=forcedRed?1:redBlocked?0:st.red;
-        const purpleChance=forcedPurple?1:((isCheckpoint||isGoal||forcedRed)?0:Math.min(.5,st.purple+(breather?.08:0)));
-        const roll=rng();
-        let kind=forcedRed?'red':roll<redChance?'red':roll<redChance+purpleChance?'purple':'blue';
-        if(kind==='red'){
-          // Fair red trap: a red tile is always paired with a solid bypass tile just above it, placed slightly
-          // aside so a normal jump from the previous tile can skip the trap. The pair is shallower than a normal
-          // gap and horizontally short, so it is reachable without boost. If no fair pair fits, use a solid tile.
-          const totalGap=rngRange(rng,gapMin*.95,gapAvg);
-          const redWidth=quant4(clamp(rngRange(rng,84,112)*wf*st.width,48,W-20));
-          const bypassWf=styleFor(levelForScore(i+1)).width;
-          const bypassWidth=quant4(clamp(rngRange(rng,96,124)*wf*bypassWf,52,W-20));
-          const sepNeed=(redWidth+bypassWidth)/2+14; // minimum centre-to-centre gap: edges never overlap
-          const reach=Math.min(72,W*.16,startOff*Math.min(1,st.offset||1));
-          const space=Math.max(20,Math.min(W*.3,170));
-          let place=null;
-          for(const side of [-1,1]){
-            if(place)break;
-            for(let attempt=0;attempt<6&&!place;attempt++){
-              const bx=clamp(prevX+side*rngRange(rng,0,reach),10,W-bypassWidth-10);
-              const rx=clamp(bx-side*(sepNeed+rngRange(rng,0,space*.4)),10,W-redWidth-10);
-              const centerSep=Math.abs((bx+bypassWidth/2)-(rx+redWidth/2));
-              if(centerSep<sepNeed)continue;
-              if(Math.abs(bx-prevX)>reach+1)continue;
-              if(Math.abs((rx+redWidth/2)-(prevX+prevW/2))<Math.min(prevW,redWidth)*.35)continue; // avoid stacking right over the launch tile
-              place={bx:bx,rx:rx};
-            }
-          }
-          if(place){
-            const redY=prevY-totalGap*rngRange(rng,.38,.5);
-            const bypassY=prevY-totalGap;
-            const redSweep=clamp(rngRange(rng,.65,.95)*(st.sweep||1),.5,1.1);
-            const bypassSweep=clamp(rngRange(rng,.72,.95)*(st.sweep||1),.55,1.1);
-            tiles.push({x:place.rx,y:redY,w:redWidth,h:16,index:i,hit:false,kind:'red',disabled:false,fast:false,sweep:redSweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:false,goal:false,sprite:null});
-            const bi=i+1, bGate=bi%10;
-            tiles.push({x:place.bx,y:bypassY,w:bypassWidth,h:18,index:bi,hit:false,kind:'blue',disabled:false,fast:false,sweep:bypassSweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:bGate===0&&bi>=10&&bi<=90,goal:bi===100,sprite:null});
-            recentRed.push(i);
-            prevX=place.bx; prevY=bypassY; prevW=bypassWidth;
-            i+=2;
-            continue;
-          }
-          kind='blue';
+        const local=i-(lv-1)*L;                 // 1..100 within the level (level 10 ends on local 100 = the goal tile 1000)
+        const gate=i%TUNE.CHECKPOINT_EVERY;
+        const isGoal=i===T;
+        const isCheckpoint=!isGoal&&gate===0;   // 10, 20, ..., 990 — includes every level start (100, 200, ..., 900)
+        const intro=local>=1&&local<=P.INTRO_TILES&&!isCheckpoint&&!isGoal; // first 5 tiles of a level: gentle, show the level's own power
+        const breather=intro||gate===1||gate===2;
+        // ---- fixed tile type (its power) ----
+        let type=1, star=false, mix=0;
+        if(isCheckpoint||isGoal||lv===1){ type=1; }               // checkpoints, goal and all of level 1 are safe Calm blue
+        else if(intro){ type=lv; if(type===10)mix=10; }           // show the level's power; Shadow intros are pure concealment
+        else{
+          // 80% of tiles use the level's own power; 20% remix a power from an earlier level.
+          if(rng()<P.REMIX_CHANCE) type=1+Math.floor(rng()*(lv-1)); else type=lv;
+          if(type===10) mix=1+Math.floor(rng()*10);               // Shadow tiles mix in any of the ten powers
         }
+        // ---- rare white star tile: grants a one-time shield against a fall ----
+        if(lv>1&&!intro&&!isCheckpoint&&!isGoal){       // level 1 stays all normal blue; stars are rare from level 2 on
+          const since=i-lastStar;
+          if(since>=P.STAR.MIN_GAP&&(rng()<P.STAR.CHANCE||since>=P.STAR.PITY_GAP)){ star=true; type=1; mix=0; lastStar=i; }
+        }
+        const fast=!star&&!intro&&!isCheckpoint&&!isGoal&&rng()<st.fast*(breather?S.FAST_BREATHER_ODDS_MULT:1);
+        const widthScale=st.width*(intro?P.INTRO_WIDTH_MULT:1)*(breather?S.BREATHER_WIDTH_MULT:1)*((isCheckpoint||isGoal)?S.CHECKPOINT_WIDTH_MULT:1);
+        const w=quant4(clamp((fast?rngRange(rng,S.FAST_WIDTH_MIN,S.FAST_WIDTH_MAX):rngRange(rng,S.WIDTH_MIN,S.WIDTH_MAX))*wf*widthScale,S.MIN_WIDTH,W-20));
+        const h=fast?S.FAST_HEIGHT:S.HEIGHT;
+        // Vertical spacing: clear gap = TILE_GAP_RATIO × average length of the two neighbours (± jitter), never below
+        // MIN_TILE_CLEARANCE. The upper tile hangs from its top edge (y .. y + h), so y = prevY - h - clear.
         const spread=st.gapSpread==null?1:st.gapSpread;
-        const gap=gapMin+(gapMax-gapMin)*((1-spread)/2+rng()*spread);
-        const y=prevY-gap;
-        const fast=!isCheckpoint&&!isGoal&&rng()<st.fast*(breather?.18:1);
-        const widthScale=st.width*(breather?1.12:1)*(isCheckpoint?1.08:1);
-        const w=quant4(clamp((fast?rngRange(rng,118,156):rngRange(rng,84,118))*wf*widthScale,48,W-20));
-        const h=fast?18:16;
-        const sweepScale=(st.sweep||1)*(breather?.88:1)*(isCheckpoint||isGoal?.92:1);
-        let sweep=fast?clamp(rngRange(rng,1.45,TILE_SWEEP_MAX)*sweepScale,.75,TILE_SWEEP_MAX):clamp(rngRange(rng,.78,1.02)*sweepScale,.55,1.15);
-        if(isCheckpoint||isGoal)sweep=Math.min(sweep,.95);
-        const x=clamp(prevX+rngRange(rng,-startOff*(st.offset||1),startOff*(st.offset||1)),10,W-w-10);
-        tiles.push({x:x,y:y,w:w,h:h,index:i,hit:false,kind:kind,disabled:false,fast:fast,sweep:sweep,dir:rng()<.5?-1:1,dx:0,home:false,checkpoint:isCheckpoint,goal:isGoal,sprite:null});
+        const clear=clearGapFor(prevW,w,spread,rng);
+        const y=prevY-h-clear;
+        noteGap(prevY-y);
+        const sweepScale=(st.sweep||1)*(intro?P.INTRO_SWEEP_MULT:breather?S.SWEEP_BREATHER_MULT:1)*((isCheckpoint||isGoal)?S.SWEEP_SOLID_MULT:1);
+        let sweep=fast?clamp(rngRange(rng,S.SWEEP_FAST_MIN,S.SWEEP_FAST_MAX)*sweepScale,S.SWEEP_FAST_FLOOR,S.SWEEP_FAST_CAP):clamp(rngRange(rng,S.SWEEP_NORMAL_MIN,S.SWEEP_NORMAL_MAX)*sweepScale,S.SWEEP_NORMAL_FLOOR,S.SWEEP_NORMAL_CAP);
+        if(isCheckpoint||isGoal||intro)sweep=Math.min(sweep,S.SWEEP_SOLID_CAP);
+        const off=startOff*(st.offset||1)*(intro?P.INTRO_OFFSET_MULT:1);
+        const x=clamp(prevX+rngRange(rng,-off,off),S.EDGE_MARGIN,W-w-S.EDGE_MARGIN);
+        tiles.push(mkTile({x:x,y:y,w:w,h:h,index:i,type:type,star:star,mix:mix,fast:fast,sweep:sweep,dir:rng()<.5?-1:1,home:false,checkpoint:isCheckpoint,goal:isGoal,intro:intro}));
         prevX=x; prevY=y; prevW=w; i++;
       }
+      // Jump physics from the finished course (80% rule), then the power-fairness passes.
+      applyCoursePhysics(maxGap,gapSum,gapCount);
+      powerAudit={checks:0,fitted:0,failed:0,downgraded:0,shifted:0,bubbleGapMax:0};
+      enforceBubbleGaps();
+      // Re-measure the final gaps (after any Bubblegum cap) and re-solve so gapAvg / horizontal control match the course.
+      gapMin=Infinity; gapMax=0; gapSum=0; gapCount=0;
+      for(let j=1;j<tiles.length;j++)noteGap(tiles[j-1].y-tiles[j].y);
+      applyCoursePhysics(maxGap,gapSum,gapCount);
+      validateReach();
       // Tiles at or below a resumed checkpoint are already crossed.
       for(let ti=0;ti<tiles.length;ti++)if(tiles[ti].index<=startIndex)tiles[ti].hit=true;
       const startTile=tiles[startIndex];
-      ball={x:startTile.x+startTile.w/2,y:startTile.y-16,vx:0,vy:0,r:16,grounded:true,trail:trail,trailHead:0,boostJumps:0,platform:startIndex};
+      ball={x:startTile.x+startTile.w/2,y:startTile.y-16,vx:0,vy:0,r:16,grounded:true,trail:trail,trailHead:0,platform:startIndex,slideVx:0,burstVx:0,lowGravity:false};
       camera=Math.min(0,ball.y-H*.58);
+      worldKey=''; worldBgKey=''; updateWorldColour();   // fresh background + tile colours for this course
+      prewarmAt=score;
       updateHud();
     }
     function updateHud(){
       level=levelForScore(score);
-      scoreEl.textContent=score; bar.style.width=score+'%'; levelEl.textContent=level; pointsEl.textContent=points;
-      energyEl.textContent=ball.boostJumps?`Energy: BOOST ×${ball.boostJumps}`:'Energy: standard';
+      scoreEl.textContent=score; bar.style.width=(score/GAME.TILES*100)+'%'; levelEl.textContent=level; pointsEl.textContent=points;
+      // Small status line: shield charge, then the power of the tile under the ball (or the next tile while airborne).
+      let infoTile=null;
+      if(ball&&tiles){
+        if(ball.grounded&&ball.platform!==null&&tiles[ball.platform])infoTile=tiles[ball.platform];
+        else infoTile=tiles[clamp(score+1,1,GAME.TILES)];
+      }
+      const pwName=infoTile?POWER_NAMES[powerOf(infoTile)]:POWER_NAMES[level];
+      energyEl.textContent=(shield?'Shield ready · ':'')+'Power: '+pwName;
       if(comboBadge){
         comboBadge.textContent=combo>1?`Combo ×${comboMult} · ${combo}`:`Combo ×${comboMult}`;
         comboBadge.classList.toggle('show',combo>1);
@@ -525,10 +812,16 @@
       }
     }
     function startSound(){sfx(392,.22,.06,'sine',{echo:true,echoAmt:.25});sfx(587.33,.32,.05,'sine',{when:.09,echo:true,echoAmt:.3});}
-    function jumpSound(boosted){
-      if(boosted){
-        sfx(360,.28,.075,'triangle',{glideTo:720});
-        [0,4,7].forEach((s,i)=>sfx(523.25*Math.pow(2,s/12),.22,.05,'sine',{when:.03+i*.045,echo:true,echoAmt:.3}));
+    // Jump flavour by the tile the ball leaves: normal, Moon (floaty rise), Bubblegum (short pop) or Spring (boing).
+    function jumpSound(kind){
+      if(kind==='moon'){
+        sfx(330,.34,.06,'sine',{glideTo:620,echo:true,echoAmt:.28});
+        sfx(495,.26,.03,'triangle',{glideTo:930,when:.03});
+      }else if(kind==='bubble'){
+        sfx(270,.15,.06,'sine',{glideTo:400});
+      }else if(kind==='spring'){
+        sfx(210,.26,.08,'triangle',{glideTo:660});
+        sfx(420,.18,.035,'sine',{when:.04,glideTo:880});
       }else sfx(300,.16,.06,'triangle',{glideTo:480});
     }
     const PENTA=[0,2,4,7,9,12,14,16,19,21];
@@ -544,10 +837,24 @@
       sfx(293.66*tr,.4,.06,'sine');
       [0,4,7,11,14,19,24].forEach((s,i)=>sfx(587.33*tr*Math.pow(2,s/12),.5,.07,i%2?'triangle':'sine',{when:i*.055,echo:true,echoAmt:.4}));
     }
-    function redLandSound(){
-      sfx(150,.42,.085,'sawtooth',{glideTo:62});
-      sfx(78,.5,.1,'triangle',{glideTo:46,when:.03});
+    // Short accent layered on top of the landing chime, one per power (Calm has none).
+    function powerLandSound(pw){
+      if(pw===2){ sfx(540,.13,.05,'sine',{glideTo:300}); sfx(760,.1,.03,'sine',{when:.05,glideTo:420}); }
+      else if(pw===3){ sfx(220,.24,.08,'triangle',{glideTo:680}); sfx(440,.16,.035,'sine',{when:.04,glideTo:900}); }
+      else if(pw===4){ sfx(280,.18,.06,'sawtooth',{glideTo:860}); sfx(560,.12,.03,'triangle',{when:.03,glideTo:1100}); }
+      else if(pw===5){ sfx(1180,.07,.035,'square',{glideTo:900}); sfx(1500,.05,.025,'square',{when:.05}); }
+      else if(pw===6){ sfx(120,.14,.06,'square',{glideTo:70}); }
+      else if(pw===7){ sfx(190,.16,.06,'sawtooth',{glideTo:110}); }
+      else if(pw===8){ sfx(430,.1,.07,'sine',{glideTo:780}); }
+      else if(pw===9){ sfx(392,.3,.05,'sine',{glideTo:660,echo:true,echoAmt:.3}); }
+      else if(pw===10){ sfx(130,.22,.055,'sine',{glideTo:92}); }
     }
+    function zapSound(){ sfx(140,.32,.09,'sawtooth',{glideTo:55}); sfx(1300,.1,.045,'square',{glideTo:700}); sfx(900,.08,.03,'square',{when:.09}); }
+    function burnSound(){ sfx(110,.4,.1,'sawtooth',{glideTo:48}); sfx(300,.22,.04,'triangle',{glideTo:120,when:.04}); }
+    function crumbleBreakSound(){ sfx(84,.34,.095,'square',{glideTo:40}); sfx(160,.2,.04,'triangle',{glideTo:70,when:.03}); }
+    function starSound(){ [0,7,12,19,24].forEach((s,i)=>sfx(587.33*Math.pow(2,s/12),.45,.055,'sine',{when:i*.06,echo:true,echoAmt:.35})); }
+    function rescueSound(){ sfx(660,.5,.08,'sine',{glideTo:990,echo:true,echoAmt:.3}); sfx(990,.4,.04,'triangle',{when:.12,glideTo:1320}); }
+    function electricChainSound(n){ const f=660*Math.pow(2,Math.min(12,n-1)/12); sfx(f,.14,.05,'square',{glideTo:f*1.5}); sfx(f*2,.1,.03,'sine',{when:.03}); }
     function winSound(){[0,4,7,12,16,19].forEach((s,i)=>sfx(523.25*Math.pow(2,s/12),.7,.07,'sine',{when:i*.11,echo:true,echoAmt:.35}));}
     function loseSound(){sfx(330,.5,.07,'sine',{glideTo:185,echo:true,echoAmt:.3});sfx(220,.6,.05,'triangle',{glideTo:110,when:.08});}
     function clickSound(f){sfx(f||440,.1,.04,'sine');}
@@ -572,19 +879,39 @@
         q.vy+=520*dt; q.x+=q.vx*dt; q.y+=q.vy*dt;
       }
     }
+    // Small floating text pops (chain bonuses, shield, power callouts), drawn in world space.
+    function spawnPopup(x,y,text,color){
+      let q=popups[0]; for(let i=0;i<popups.length;i++){ if(!popups[i].on){q=popups[i];break;} }
+      q.on=true; q.x=x; q.y=y; q.text=text; q.color=color||'#ffffff'; q.max=q.life=0.95;
+    }
+    function updatePopups(dt){
+      for(let i=0;i<popups.length;i++){ const q=popups[i]; if(!q.on)continue; q.life-=dt; if(q.life<=0){q.on=false;continue;} q.y-=36*dt; }
+    }
     function setOverlayButtons(primaryLabel,restartVisible){ start.textContent=primaryLabel; restartBtn.hidden=!restartVisible; }
+    const TITLE_MESSAGE='Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.';
     function resetTitleCard(){
       title.textContent='Glowstep';
-      message.textContent='Keep your pulse on the path. Land on 100 glowing, side-shifting tiles without falling into the dark.';
-      extra.textContent=(best>0?`Best: ${best} tiles. `:'')+`Checkpoints every ${TUNE.CHECKPOINT_EVERY} tiles · +${TUNE.NO_CHECKPOINT_BONUS} points for a checkpoint-free finish.`;
+      message.textContent=TITLE_MESSAGE;
+      extra.textContent=(best>0?`Best: ${best} tiles. `:'')+`Checkpoints every ${TUNE.CHECKPOINT_EVERY} tiles (every level start too) · +${TUNE.NO_CHECKPOINT_BONUS} points for a checkpoint-free finish.`;
       setOverlayButtons('Start run',false);
     }
     function tryJump(){
       if(!(running&&!paused)||jumpBuffer<=0||!(ball.grounded||coyote>0))return;
-      const boosted=ball.boostJumps>0;
-      ball.vy=boosted?-boostJumpVel:-jumpVel; ball.grounded=false; ball.platform=null; coyote=0; jumpBuffer=0; ballSquash=-.75;
-      if(boosted)ball.boostJumps--;
-      updateHud(); jumpSound(boosted);
+      // The tile the ball is standing on decides how it leaves: Moon = higher and floaty, Bubblegum = shorter, everything else = normal.
+      const plat=(ball.grounded&&ball.platform!==null)?tiles[ball.platform]:null;
+      const pw=plat?powerOf(plat):0;
+      let kind='normal', v=jumpVel, gravityLow=false;
+      if(pw===9){ kind='moon'; v=moonJumpVel; gravityLow=true; }
+      else if(pw===8){ kind='bubble'; v=bubbleVelFor(plat); }
+      // Electric chain: jumping off an Electric tile before its fuse ends pays a bonus that grows with every chained Electric jump.
+      if(pw===5&&plat&&plat.fuse>0){
+        elecChain=Math.min(POWERS.ELECTRIC.CHAIN_MAX,elecChain+1);
+        const bonus=Math.round(POWERS.ELECTRIC.CHAIN_BONUS*elecChain*comboMult);
+        points+=bonus; electricChainSound(elecChain);
+        spawnPopup(ball.x,ball.y-32,'+'+bonus+' chain x'+elecChain,'#ffe76a');
+      }
+      ball.vy=-v; ball.grounded=false; ball.platform=null; ball.lowGravity=gravityLow; ball.slideVx=0; ball.burstVx=0; coyote=0; jumpBuffer=0; ballSquash=-.75;
+      updateHud(); jumpSound(kind);
     }
     function jump(){
       if(!running||paused)return;
@@ -610,19 +937,19 @@
         let bonus=0;
         if(!checkpointUsed){bonus=TUNE.NO_CHECKPOINT_BONUS; points+=bonus;}
         updateHud();
-        title.textContent='Run complete!';
-        message.textContent=`Best: ${best}. You reached ${score}.`;
+        title.textContent='All 10 worlds cleared!';
+        message.textContent=`Best: ${best}. You crossed all ${GAME.TILES} tiles!`;
         extra.textContent=bonus>0?`Flawless finish! +${bonus} no-checkpoint bonus points.`:`Checkpoint used — finish without one for +${TUNE.NO_CHECKPOINT_BONUS} bonus points.`;
         setOverlayButtons('Run again',false);
         winSound();
       }else{
         updateHud();
-        title.textContent='Lost in the glow';
-        message.textContent=`Best: ${best}. You reached ${score}.`;
+        title.textContent=lastCause==='zapped'?'Zapped!':lastCause==='burned'?'Burned!':lastCause==='crumbled'?'Crumbled!':'Lost in the glow';
+        message.textContent=`Best: ${best}. You reached tile ${score} of ${GAME.TILES}.`;
         const canResume=!!(checkpoint&&checkpoint.index>0);
         if(canResume){
           const cpLevel=levelForScore(checkpoint.index);
-          extra.textContent=`Checkpoint saved at tile ${checkpoint.index} (Level ${cpLevel}). Resume it or start over.`;
+          extra.textContent=`Checkpoint saved at tile ${checkpoint.index} (Level ${cpLevel} · ${POWER_NAMES[cpLevel]}). Resume it or start over.`;
           setOverlayButtons(`Resume Level ${cpLevel}`,true);
         }else{
           extra.textContent=`Reach tile ${TUNE.CHECKPOINT_EVERY} to unlock a checkpoint. Finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
@@ -636,11 +963,21 @@
       if(paused){
         cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic(); overlay.hidden=false;
         title.textContent='Paused'; message.textContent='Catch your breath. The tiles are waiting.';
-        extra.textContent=checkpoint?`Checkpoint saved at tile ${checkpoint.index} (Level ${levelForScore(checkpoint.index)}).`:`Reach tile ${TUNE.CHECKPOINT_EVERY} to save a checkpoint; finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
+        extra.textContent=checkpoint?`Checkpoint saved at tile ${checkpoint.index} (Level ${levelForScore(checkpoint.index)} · ${POWER_NAMES[levelForScore(checkpoint.index)]}).`:`Reach tile ${TUNE.CHECKPOINT_EVERY} to save a checkpoint; finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
         setOverlayButtons('Resume',true);
       }else{
         overlay.hidden=true; last=performance.now(); startMusic(); showTouchHint(); queueFrame();
       }
+    }
+    // Console/test hook only (no key binding): __glowstepHost.skipLevel() jumps to the start of the next level.
+    function skipLevel(){
+      if(!running||paused)return false;
+      const lv=levelForScore(score);
+      if(lv>=GAME.LEVELS)return false;
+      const target=lv*GAME.TILES_PER_LEVEL;      // level starts are tiles 100, 200, ..., 900
+      const cp={index:target,level:levelForScore(target),points:points,seed:runSeed};
+      launchRun({seed:runSeed,startIndex:target,points:points,checkpoint:cp,checkpointUsed:true,shield:shield},false);
+      return true;
     }
 
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
@@ -678,25 +1015,144 @@
       if(musicPump&&now-lastMusicPump>=TUNE.MUSIC_PUMP_MS){lastMusicPump=now;musicPump();}
       update(dt,now/1000);draw(now/1000);if(running&&!paused)queueFrame();
     }
+    // Landing burst: every landing throws a small particle burst in the tile's power colour (bigger for checkpoints, stars and first hits).
+    function spawnLandingBurst(p,scale){
+      if(!fxEnabled)return;
+      const col=PALETTE[powerOf(p)].tile, k=scale==null?1:scale;
+      const cols=p.star?['#ffffff','#d8ecff','#ffe27a']:p.checkpoint?['#ffd76a','#fff2c4','#55e7ff']:[mixHex(col,'#ffffff',0.45),col,mixHex(col,'#ffffff',0.8)];
+      const n=Math.max(2,Math.round((p.star||p.checkpoint?12:5)*k));
+      spawnParticles(ball.x,ball.y+ball.r,cols,n,.8,70);
+    }
+    // Applies the landed tile's power (on every landing, not only first hits). Called with the ball resting on the tile.
+    // Timings and strengths come from POWERS.
+    function applyLandingPower(p,firstHit){
+      const pw=powerOf(p), P=POWERS;
+      ball.slideVx=0; ball.burstVx=0;            // a landing clears any leftover slide / burst before the tile's own effect
+      p.pause=false;                             // a fresh landing starts with the fuse running
+      const heldDir=(held.right||touchHeld.right?1:0)-(held.left||touchHeld.left?1:0);
+      if(p.star){
+        // White star: one-time shield against a fall (no stacking: one charge at a time).
+        if(!p.starGiven){
+          p.starGiven=true;
+          const had=shield; shield=true;
+          spawnPopup(ball.x,ball.y-36,had?'Shield topped up':'Shield ready!','#ffffff');
+          starSound(); spawnParticles(ball.x,ball.y+ball.r,['#ffffff','#d8ecff','#ffe27a'],16,1.1,120);
+          addShake(TUNE.SHAKE_CHECKPOINT);
+        }
+        elecChain=0; updateHud(); return;
+      }
+      if(pw===2){
+        // Water: the ball slides a little after landing (direction: held input, else travel direction, else the tile's sweep).
+        const d=heldDir||(Math.abs(ball.vx)>=P.WATER.MIN_DIR_VX?Math.sign(ball.vx):(p.dir||1));
+        ball.slideVx=d*hMax*P.WATER.SLIDE_MULT;
+        spawnParticles(ball.x,ball.y+ball.r,['#8ff5f5','#14C8C8','#ffffff'],6,.5,45);
+      }else if(pw===3){
+        // Spring: automatic bounce (no input needed) that clears the next tile; air control stays with the player.
+        // Fairness gate: only bounces when the bounce can actually land on the next tile or the tile after it. If
+        // both are out of reach right now the ball sticks to the landing and jumps off later like a normal tile.
+        if(springCanLand(p)){
+          ball.vy=-springVel; ball.grounded=false; ball.platform=null; ball.lowGravity=false; coyote=0; ballSquash=-1;
+          addShake(TUNE.SHAKE_LAND);
+          spawnParticles(ball.x,ball.y+ball.r,['#8dffbc','#2ECC71','#eafff3'],8,1.0,80);
+          spawnPopup(ball.x,ball.y-36,'Spring!','#a9ffcd');
+        }
+      }else if(pw===4){
+        // Turbo: quick burst forward.
+        const d=heldDir||(Math.abs(ball.vx)>=P.TURBO.MIN_DIR_VX?Math.sign(ball.vx):(p.dir||1));
+        ball.burstVx=d*hMax*P.TURBO.SPEED_MULT;
+        spawnParticles(ball.x-d*10,ball.y+ball.r,['#efffa8','#A4E035','#ffffff'],7,.3,75);
+      }else if(pw===5){
+        // Electric: fuse starts on landing. Leave before it ends; each quick jump off an Electric tile raises the chain bonus.
+        p.fuse=p.fuseMax=P.ELECTRIC.FUSE*(p.intro?P.INTRO_FUSE_MULT:1);
+      }else if(pw===6){
+        // Crumble: cracks on landing, then breaks and falls away after the delay (even if already left; a fresh landing restarts a live fuse).
+        if(!p.broken){ p.fuse=p.fuseMax=P.CRUMBLE.DELAY*(p.intro?P.INTRO_FUSE_MULT:1); }
+      }else if(pw===7){
+        // Lava: jump almost immediately or the tile erupts and drops you.
+        p.fuse=p.fuseMax=lavaFuseFor(p);
+      }else if(pw===8){
+        // Bubblegum: sticky - sideways speed is cut on landing and the next jump is shorter (handled in tryJump).
+        ball.vx*=P.BUBBLEGUM.STICK_VX_MULT; ball.slideVx*=P.BUBBLEGUM.STICK_VX_MULT;
+        spawnParticles(ball.x,ball.y+ball.r,['#ffb9da','#FF4FA3','#ffffff'],7,.6,60);
+      }else if(pw===9){
+        // Moon: the next jump is higher and floatier (tryJump + low gravity). The purple first-landing bonus is still paid once per tile.
+        if(firstHit){
+          points+=50*comboMult;
+          spawnParticles(ball.x,ball.y+ball.r,['#c9a6ff','#9B5CFF','#ffffff'],12,1.1,95);
+          spawnPopup(ball.x,ball.y-36,'+'+50*comboMult+' moon bonus','#d9c2ff');
+        }
+      }
+      // Electric chain resets whenever the ball lands on a tile that is not Electric.
+      if(pw!==5)elecChain=0;
+    }
+    // Fuse expiry for timed tiles (Electric 5, Crumble 6, Lava 7).
+    function onFuseExpire(p){
+      const pw=powerOf(p), P=POWERS;
+      if(p.broken||p.out>0)return;
+      p.pause=false;
+      const onBall=ball.grounded&&ball.platform===p.index;
+      if(pw===6){
+        // Crumble: the tile breaks and falls away for good.
+        p.fuse=0; p.broken=true; p.fallV=30; p.fallY=0; p.sprite=null;
+        spawnParticles(p.x+p.w*0.3,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
+        spawnParticles(p.x+p.w*0.7,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
+        crumbleBreakSound(); addShake(TUNE.SHAKE_POWER*0.75);
+        if(onBall){ ball.grounded=false; ball.platform=null; ball.vy=Math.max(ball.vy,20); coyote=0; lastCause='crumbled'; }
+        return;
+      }
+      if(pw===5||pw===7){
+        // Electric / Lava: if the ball is still standing here the tile cuts out (out>0, not solid) and drops it.
+        // Jumping off in time leaves the tile intact. The ball can still land on a tile below and climb back.
+        if(onBall){
+          p.out=pw===5?P.ELECTRIC.OUT_TIME:P.LAVA.OUT_TIME;
+          ball.grounded=false; ball.platform=null; ball.vy=Math.max(ball.vy,20); coyote=0; ballSquash=-.4;
+          if(pw===5){
+            lastCause='zapped'; zapSound(); spawnPopup(ball.x,ball.y-36,'Zap!','#ffe76a');
+            spawnParticles(ball.x,ball.y+ball.r,['#fff7a8','#FFD93D','#ffffff'],14,.7,120);
+          }else{
+            lastCause='burned'; burnSound(); spawnPopup(ball.x,ball.y-36,'Too slow!','#ff8a7a');
+            spawnParticles(ball.x,ball.y+ball.r,['#ff8a5c','#FF4D4D','#ffd0a0'],14,.9,110);
+          }
+          addShake(TUNE.SHAKE_POWER);
+        }
+      }
+    }
+    // White star shield: instead of losing the run, put the ball back on the last tile it stood on (nearest intact tile below if that broke).
+    function rescueWithShield(){
+      shield=false;
+      let t=null, idx=clamp(lastSafe,0,GAME.TILES);
+      for(let k=idx;k>=0;k--){ const q=tiles[k]; if(q&&!q.broken){ t=q; break; } }
+      if(!t)t=tiles[0];
+      t.out=0; t.fuse=0; t.fuseMax=0; t.pause=false; t.sprite=null;     // a timed tile that just dropped the ball is safe again for the rescue
+      ball.x=clamp(t.x+t.w/2,ball.r,W-ball.r); ball.y=t.y-ball.r; ball.vx=0; ball.vy=0; ball.grounded=true; ball.platform=t.index; ball.lowGravity=false; ball.slideVx=0; ball.burstVx=0;
+      coyote=TUNE.COYOTE_TIME; jumpBuffer=0; lastSafe=t.index; lastCause=''; elecChain=0;
+      camera=Math.min(0,ball.y-H*.58);
+      addShake(TUNE.SHAKE_POWER);
+      spawnParticles(ball.x,ball.y+ball.r,['#ffffff','#d8ecff','#ffe27a'],18,1.3,130);
+      spawnPopup(ball.x,ball.y-36,'Shield saved you!','#ffffff');
+      rescueSound(); showToast('Shield absorbed the fall!',true);
+      updateHud();
+    }
+
     function update(dt,t){
       runTime+=dt;
       // Combo lapses when no new tile is landed inside the quick window.
-      if(combo>0&&runTime-lastScoreTime>TUNE.COMBO_WINDOW){combo=0;comboMult=1;lastScoreTime=-99;updateHud();}
+      if(combo>0&&runTime-lastScoreTime>TUNE.COMBO_WINDOW){combo=0;comboMult=1;lastScoreTime=-99;elecChain=0;updateHud();}
       if(ball.grounded)coyote=TUNE.COYOTE_TIME; else coyote=Math.max(0,coyote-dt);
       if(jumpBuffer>0){jumpBuffer=Math.max(0,jumpBuffer-dt);tryJump();}
       ballSquash+=(0-ballSquash)*Math.min(1,dt*TUNE.SQUASH_RETURN);
       if(shake>0){shake*=Math.pow(.00004,dt); if(shake<.04)shake=0;}
-      updateParticles(dt);
-      const boosted=ball.boostJumps>0, accel=boosted?hAccel*1.3:hAccel, maxSpeed=boosted?hMax*1.25:hMax;
+      updateParticles(dt); updatePopups(dt);
       // Tile pace follows the level curve and eases toward it, so every level speeds up without snapping.
       tilePace+=(tilePaceAt(level)-tilePace)*Math.min(1,dt*2.5);
-      const turnZone=W*TILE_TURN_SPAN;
-      // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the
-      // walls and reflect any leftover travel in the same frame, so motion glides instead of snapping.
+      const turnZone=W*SPACING.TILE_TURN_SPAN;
+      // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the walls and
+      // reflect any leftover travel in the same frame, so motion glides instead of snapping. (Integrating all 1000 tiles
+      // is a few float operations each; only the nearby window is ever drawn, prewarmed or given power updates below.)
       for(let ti=0;ti<tiles.length;ti++){
         const p=tiles[ti];
         if(p.home){p.dx=0;continue;}
-        const before=p.x, min=10, max=W-p.w-10;
+        const before=p.x, min=SPACING.EDGE_MARGIN, max=W-p.w-SPACING.EDGE_MARGIN;
         let speed=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
         // Ease by distance to the nearest wall so a tile slows into the wall, reverses gently and
         // accelerates away from it again instead of snapping between speeds.
@@ -712,133 +1168,155 @@
         if(p.x<=min)p.dir=1;else if(p.x>=max)p.dir=-1;
         p.dx=p.x-before;
       }
+      // Nearby window around the player: only these tiles can have live fuses, short-outs, falling debris or be landed on.
+      const nearA=Math.max(0,score-GAME.ACTIVE_BACK-4), nearB=Math.min(GAME.TILES,score+GAME.ACTIVE_AHEAD+4);
+      for(let ti=nearA;ti<=nearB&&ti<tiles.length;ti++){
+        const p=tiles[ti];
+        if(p.fuse>0){
+          // Fairness gate: while the ball is standing on the tile the fuse only drains when the next tile can
+          // actually be reached by a normal jump right now. If the next tile has patrolled out of reach the fuse
+          // pauses (slow-blinking bar) and resumes with its remaining time once the jump is possible again.
+          const waiting=ball.grounded&&ball.platform===p.index&&p.index>0&&!canLeaveTo(p);
+          p.pause=waiting;
+          if(!waiting)p.fuse-=dt;
+          p.shakeT+=dt;
+          if(p.fuse<=0){ p.fuse=0; p.pause=false; onFuseExpire(p); if(!running)return; }
+        }
+        if(p.out>0){ p.out-=dt; if(p.out<=0){ p.out=0; p.sprite=null; } }
+        if(p.broken&&p.fallY<420){ p.fallV+=GRAVITY*0.55*dt; p.fallY+=p.fallV*dt; }
+      }
       // Ride along with the tile under the ball.
       if(ball.grounded&&ball.platform!==null&&tiles[ball.platform])ball.x+=tiles[ball.platform].dx;
       const left=held.left||touchHeld.left, right=held.right||touchHeld.right, move=(right?1:0)-(left?1:0);
       if(move!==0){
         const reversing=(move<0&&ball.vx>0)||(move>0&&ball.vx<0);
-        ball.vx+=move*accel*(reversing?TUNE.REVERSE_ASSIST:1)*dt;
+        ball.vx+=move*hAccel*(reversing?TUNE.REVERSE_ASSIST:1)*dt;
       }
-      ball.vx*=Math.pow(.001,dt); ball.vx=clamp(ball.vx,-maxSpeed,maxSpeed); ball.x+=ball.vx*dt; ball.x=clamp(ball.x,ball.r,W-ball.r);
+      // Water slide / Turbo burst: extra decaying horizontal speeds on top of normal control (opposite steering cancels a slide quickly).
+      if(ball.slideVx!==0){
+        if(move!==0&&((ball.slideVx>0&&move<0)||(ball.slideVx<0&&move>0)))ball.slideVx*=Math.pow(POWERS.WATER.STEER_CANCEL,dt);
+        else ball.slideVx*=Math.pow(POWERS.WATER.SLIDE_DECAY,dt);
+        if(Math.abs(ball.slideVx)<6)ball.slideVx=0;
+      }
+      if(ball.burstVx!==0){ ball.burstVx*=Math.pow(POWERS.TURBO.DECAY,dt); if(Math.abs(ball.burstVx)<8)ball.burstVx=0; }
+      ball.vx*=Math.pow(SPACING.H_VX_DRAG,dt); ball.vx=clamp(ball.vx,-hMax,hMax);
+      ball.x+=(ball.vx+ball.slideVx+ball.burstVx)*dt; ball.x=clamp(ball.x,ball.r,W-ball.r);
       const prevBottom=ball.y+ball.r;
-      ball.vy+=GRAVITY*dt; ball.y+=ball.vy*dt; ball.grounded=false;
+      // Moon jump: lower gravity until the ball lands again.
+      ball.vy+=GRAVITY*(ball.lowGravity?POWERS.MOON.GRAVITY_MULT:1)*dt; ball.y+=ball.vy*dt; ball.grounded=false;
       const bottom=ball.y+ball.r;
-      for(let ti=0;ti<tiles.length;ti++){
+      for(let ti=nearA;ti<=nearB&&ti<tiles.length;ti++){
         const p=tiles[ti];
+        if(p.broken||p.out>0||ball.vy<0)continue;
         const landed=(bottom>=p.y&&(prevBottom<=p.y+2||bottom<=p.y+28));
-        if(p.disabled||ball.vy<0||!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
-        if(p.kind==='red'){
-          // Trapdoor: a red tile never holds the ball. It vanishes together with the four tiles beneath it
-          // (five ghost tiles in total); any tiles further down that are still glowing can catch the ball.
-          // The trap is spent once triggered: when it relights after the fall it is a normal, solid blue tile.
-          p.kind='blue'; p.sprite=null;
-          for(let j=Math.max(0,p.index-4);j<=p.index&&j<tiles.length;j++)tiles[j].disabled=true;
-          ball.platform=null; ball.grounded=false; ball.vy=Math.max(ball.vy,0);
-          ballSquash=-.4; addShake(TUNE.SHAKE_RED);
-          spawnParticles(p.x+p.w/2,p.y+8,['#ff526e','#ff9aac','#a91c38'],7,.8,70);
-          redLandSound();
-          continue;
-        }
-        ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true;
+        if(!(ball.x+ball.r>p.x&&ball.x-ball.r<p.x+p.w&&landed))continue;
+        ball.y=p.y-ball.r; ball.vy=0; ball.grounded=true; ball.lowGravity=false;
         if(ball.platform!==p.index){
-          ball.platform=p.index;
+          ball.platform=p.index; lastSafe=p.index; lastCause='';
           const prevLevel=level;
-          let firstHit=false, newCheckpoint=false;
+          let firstHit=false, newCheckpoint=false, gained=false;
           if(!p.hit){
             p.hit=true; p.sprite=null; firstHit=true;
             combo=(combo>0&&runTime-lastScoreTime<=TUNE.COMBO_WINDOW)?Math.min(TUNE.COMBO_MAX,combo+1):1;
             lastScoreTime=runTime; comboMult=comboMultiplier(combo);
-            score=Math.max(score,p.index); points+=10*comboMult;
+            score=Math.max(score,p.index); points+=10*comboMult; gained=true;
             if(score>best){best=score;saveBest(best);}
           }
-          // Rewards (purple +50, boost refill, particles) are paid once per tile. Re-landing on a tile already
-          // crossed never farms points or energy, even while a combo is active.
-          if(p.kind==='purple'){
-            if(firstHit){
-              points+=50*comboMult; ball.boostJumps=3; purpleLandSound();
-              spawnParticles(ball.x,ball.y+ball.r,['#ce5dff','#f3b7ff','#7221d8'],12,1.1,95);
-            }else sfx(293.66,.18,.028,'sine');
-          }else{
-            blueLandSound(p.index);
-            if(firstHit)spawnParticles(ball.x,ball.y+ball.r,p.checkpoint?['#ffd76a','#fff2c4','#55e7ff']:['#55e7ff','#a9f5ff','#2b9cff'],p.checkpoint?12:5,.8,70);
-          }
-          ballSquash=1; addShake(firstHit&&p.checkpoint?TUNE.SHAKE_CHECKPOINT:TUNE.SHAKE_LAND);
+          // Level-up banner/toast and checkpoint saving (every 10 tiles, which includes every level start 100, 200, ..., 900).
           const nextLevel=levelForScore(score);
-          let toastText=nextLevel!==prevLevel?`Level ${nextLevel} · ${styleFor(nextLevel).name}`:'';
+          let toastText=nextLevel!==prevLevel?`Level ${nextLevel} · ${POWER_NAMES[nextLevel]}`:'';
           if(p.checkpoint&&firstHit&&score>=p.index&&(!checkpoint||p.index>checkpoint.index)){
             checkpoint={index:p.index,level:nextLevel,points:points,seed:runSeed}; newCheckpoint=true;
             toastText=(toastText?toastText+' · ':'')+'Checkpoint saved';
           }
+          // Tile colours and background blend follow the player's score (tiles 80..100 of each level).
+          const wc=gained?updateWorldColour():null;
+          // Landing chime (combo-pitched) + power accent; particles on every landing, extra on first hits.
+          // Moon plays its sparkling arpeggio instead of the short accent.
+          const pwLanded=powerOf(p);
+          blueLandSound(p.index);
+          if(pwLanded===9)purpleLandSound(); else powerLandSound(pwLanded);
+          applyLandingPower(p,firstHit);
+          spawnLandingBurst(p,firstHit?1:0.5);
+          if(firstHit){ ballSquash=1; addShake(p.checkpoint?TUNE.SHAKE_CHECKPOINT:TUNE.SHAKE_LAND); }
           if(toastText)showToast(toastText,newCheckpoint);
-          updateHud(); if(score>=100){end(true);return;}
+          updateHud();
+          // Sprite prewarm follows the player: refresh the nearby window as new tiles come into range or the colour blend steps.
+          if(gained&&(score-prewarmAt>=GAME.SPRITE_PREWARM_STEP||(wc&&wc.tileChanged))){ prewarmAt=score; prewarmTileSprites(); }
+          if(score>=GAME.TILES){ end(true); return; }
         }
         break;
-      }
-      // Ghosting only lasts while the ball is falling through the block. As soon as the ball has dropped completely
-      // below a ghosted tile it relights in its normal state; once the ball is caught below, the whole block is
-      // normal again and the player can climb back up through it (the spent red tile is blue by then).
-      const ballTop=ball.y-ball.r;
-      for(let ti=0;ti<tiles.length;ti++){
-        const p=tiles[ti];
-        if(p.disabled&&ballTop>p.y+p.h+1)p.disabled=false;
       }
       if(!ball.grounded)ball.platform=null;
       const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
       const nq=tr[ball.trailHead];nq.x=ball.x;nq.y=ball.y;nq.a=1;ball.trailHead=(ball.trailHead+1)%TRAIL_LEN;
-      // The camera trails gently on climbs and hops so jumps read as height, but snaps to a faster follow
-      // once a falling ball sinks past 70% of the screen. A ball dropping through the five ghosted tiles
-      // after a red tile therefore stays in view and meets any still-glowing tile below on-screen (around
-      // three-quarters height), while a ball with nothing left to catch it leaves the bottom edge (H+34)
-      // almost at once and the run ends.
+      // The camera trails gently on climbs and hops so jumps read as height, then snaps to a faster follow once a
+      // falling ball sinks past 70% of the screen, so a dropped ball meets any tile below on-screen before the run ends.
       const target=Math.min(0,ball.y-H*.58);
       camera+=(target-camera)*Math.min(1,dt*((ball.y-camera)>H*.70?12:4));
-      if(ball.y-camera>H+34)end(false);
+      if(ball.y-camera>H+34){
+        if(shield)rescueWithShield(); else end(false);
+      }
     }
 
     /* ---------- rendering: pre-rendered sprites & cached background ---------- */
     let bgLayer=null, ballSprite=null, trailSprite=null, prewarmGen=0, prewarmId=null;
     const tileSprites=new Map();
-    const TILE_PAD=30, BALL_HALF=64, TRAIL_HALF=18;
+    const TILE_PAD=30, BALL_HALF=64, TRAIL_HALF=18, SYMBOL_SIZE=7.0;
 
     function makeLayer(w,h){
       const c=document.createElement('canvas'); c.width=Math.max(1,w); c.height=Math.max(1,h); return c;
     }
-    function buildStaticLayers(){
-      const bw=canvas.width, bh=canvas.height;
-      // Background: gradient, stars and vignette baked once per resize.
+    function rgba(hex,a){ const c=hexRgb(hex); return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'; }
+    // Background: level-coloured gradient, colour-tinted stars, a soft horizon glow and a vignette. Rebuilt only when the
+    // level changes or the quantised blend step (tiles 80..100 of a level) advances.
+    function buildBackground(lv,blendQ){
+      const bw=canvas.width, bh=canvas.height; if(bw<1||bh<1)return;
       bgLayer=makeLayer(bw,bh);
       const b=bgLayer.getContext('2d'); b.setTransform(resScale,0,0,resScale,0,0);
-      const bg=b.createLinearGradient(0,0,0,H); bg.addColorStop(0,'#081a41'); bg.addColorStop(.55,'#050f27'); bg.addColorStop(1,'#020715');
+      lv=clamp(lv,1,GAME.LEVELS);
+      const nx=lv<GAME.LEVELS?lv+1:lv, t=lv<GAME.LEVELS?clamp(blendQ||0,0,1):0;
+      const bgc=t>0?mixHex(PALETTE[lv].bg,PALETTE[nx].bg,t):PALETTE[lv].bg;
+      const tc=t>0?mixHex(PALETTE[lv].tile,PALETTE[nx].tile,t):PALETTE[lv].tile;
+      const bg=b.createLinearGradient(0,0,0,H);
+      bg.addColorStop(0,mixHex(bgc,'#000000',0.45)); bg.addColorStop(.55,mixHex(bgc,'#ffffff',0.06)); bg.addColorStop(1,mixHex(bgc,'#000000',0.6));
       b.fillStyle=bg; b.fillRect(0,0,W,H);
+      const glow=b.createRadialGradient(W*.5,H*.2,H*.04,W*.5,H*.2,H*.9);
+      glow.addColorStop(0,rgba(tc,0.2)); glow.addColorStop(.55,rgba(tc,0.06)); glow.addColorStop(1,rgba(tc,0));
+      b.fillStyle=glow; b.fillRect(0,0,W,H);
       const count=Math.round(clamp(W*H/7400,36,160));
+      const starA=mixHex(tc,'#ffffff',0.78), starB=mixHex(tc,'#ffffff',0.3);
       for(let i=0;i<count;i++){
         const sx=(i*157.3)%W, sy=(i*83.7+((i*i)%113))%H;
-        b.globalAlpha=.28+((i*37)%50)/100; b.fillStyle=i%4?'#7edcff':'#438bff';
-        b.fillRect(sx,sy,.85,.85);
+        b.globalAlpha=.28+((i*37)%50)/100; b.fillStyle=i%4?starA:starB;
+        b.fillRect(sx,sy,.9,.9);
       }
       b.globalAlpha=1;
-      const vig=b.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.8); vig.addColorStop(.5,'#00000000'); vig.addColorStop(1,'#00071c88');
+      const vig=b.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.82); vig.addColorStop(.5,'rgba(0,0,0,0)'); vig.addColorStop(1,'rgba(0,0,0,.52)');
       b.fillStyle=vig; b.fillRect(0,0,W,H);
-
-      // Ball glow sprite.
+    }
+    function buildStaticLayers(){
+      buildBackground(worldLevel||1,worldBlendQ);
+      // Ball sprite: royal-blue ball with a white glowing outline and a soft white halo.
       ballSprite=makeLayer(Math.round(BALL_HALF*2*resScale),Math.round(BALL_HALF*2*resScale));
       const bc=ballSprite.getContext('2d'); bc.setTransform(resScale,0,0,resScale,0,0); bc.translate(BALL_HALF,BALL_HALF);
       const r=16;
       const halo=bc.createRadialGradient(0,0,r*.5,0,0,BALL_HALF);
-      halo.addColorStop(0,'rgba(85,231,255,.72)'); halo.addColorStop(.28,'rgba(85,231,255,.32)'); halo.addColorStop(.62,'rgba(40,180,255,.1)'); halo.addColorStop(1,'rgba(20,120,255,0)');
+      halo.addColorStop(0,'rgba(140,175,255,.7)'); halo.addColorStop(.3,'rgba(80,120,255,.3)'); halo.addColorStop(.62,'rgba(40,70,230,.1)'); halo.addColorStop(1,'rgba(20,40,200,0)');
       bc.fillStyle=halo; bc.fillRect(-BALL_HALF,-BALL_HALF,BALL_HALF*2,BALL_HALF*2);
-      const body=bc.createRadialGradient(-4,-5,r*.15,0,0,r);
-      body.addColorStop(0,'#a9f5ff'); body.addColorStop(.55,'#55e7ff'); body.addColorStop(1,'#20a9ee');
+      const body=bc.createRadialGradient(-4,-5,r*.12,0,0,r);
+      body.addColorStop(0,'#a3c0ff'); body.addColorStop(.5,'#3b66ff'); body.addColorStop(1,'#1733c4');
       bc.fillStyle=body; bc.beginPath(); bc.arc(0,0,r,0,6.3); bc.fill();
-      const hi=bc.createRadialGradient(-4,-5,0,-4,-5,r*.58);
-      hi.addColorStop(0,'#f2feff'); hi.addColorStop(.7,'#dcfcff'); hi.addColorStop(1,'rgba(212,251,255,0)');
-      bc.fillStyle=hi; bc.beginPath(); bc.arc(-4,-5,r*.58,0,6.3); bc.fill();
+      const hi=bc.createRadialGradient(-4.5,-5.5,0,-4.5,-5.5,r*.52);
+      hi.addColorStop(0,'rgba(255,255,255,.95)'); hi.addColorStop(.6,'rgba(225,238,255,.45)'); hi.addColorStop(1,'rgba(220,235,255,0)');
+      bc.fillStyle=hi; bc.beginPath(); bc.arc(-4.5,-5.5,r*.52,0,6.3); bc.fill();
+      bc.save(); bc.shadowColor='#ffffff'; bc.shadowBlur=11; bc.strokeStyle='#ffffff'; bc.lineWidth=2.6; bc.beginPath(); bc.arc(0,0,r-0.8,0,6.3); bc.stroke(); bc.restore();
 
       // Trail glow sprite.
       trailSprite=makeLayer(Math.round(TRAIL_HALF*2*resScale),Math.round(TRAIL_HALF*2*resScale));
       const tc=trailSprite.getContext('2d'); tc.setTransform(resScale,0,0,resScale,0,0); tc.translate(TRAIL_HALF,TRAIL_HALF);
       const tg=tc.createRadialGradient(0,0,0,0,0,TRAIL_HALF);
-      tg.addColorStop(0,'rgba(120,240,255,.95)'); tg.addColorStop(.35,'rgba(36,207,255,.55)'); tg.addColorStop(1,'rgba(36,207,255,0)');
+      tg.addColorStop(0,'rgba(205,225,255,.95)'); tg.addColorStop(.35,'rgba(95,135,255,.5)'); tg.addColorStop(1,'rgba(50,85,255,0)');
       tc.fillStyle=tg; tc.fillRect(-TRAIL_HALF,-TRAIL_HALF,TRAIL_HALF*2,TRAIL_HALF*2);
 
       cancelTilePrewarm();
@@ -846,9 +1324,11 @@
       if(tiles)for(const p of tiles)p.sprite=null;
     }
     function roundedTile(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.lineTo(x+w-r,y);g.quadraticCurveTo(x+w,y,x+w,y+r);g.lineTo(x+w,y+h-r);g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);g.lineTo(x+r,y+h);g.quadraticCurveTo(x,y+h,x,y+h-r);g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);g.closePath()}
-    function tileSpriteKey(kind,fast,hit,w,h){return kind+'|'+(fast?1:0)+'|'+(hit?1:0)+'|'+w+'|'+h;}
-    // Build shadow-blurred tile sprites in idle slices while the title card / pause overlay is up (and in spare
-    // frame budget during play) so a new tile entering the screen or a tile's first hit never hitches the run.
+    // Tile sprites are baked per colour variant only; the power symbol is drawn on top of every visible tile so it stays
+    // crisp and always shows the tile's fixed power, even while the colours blend into the next level.
+    function tileSpriteKey(p){ const v=tileVisual(p); return v.key+'|'+(p.fast?1:0)+'|'+p.w+'|'+p.h; }
+    // Build shadow-blurred tile sprites in idle slices for the tiles near the player only, so new tiles entering the screen
+    // or a tile's first hit never hitch the run and the 1000-tile course never costs more than the nearby window.
     function cancelTilePrewarm(){
       prewarmGen++;
       if(prewarmId!==null&&typeof cancelIdleCallback==='function'){try{cancelIdleCallback(prewarmId);}catch(_){}}
@@ -857,45 +1337,85 @@
     function prewarmTileSprites(){
       cancelTilePrewarm();
       if(typeof requestIdleCallback!=='function'||!tiles)return;
-      const gen=prewarmGen, list=[], seen=new Set();
-      const add=function(kind,fast,hit,w,h){const k=tileSpriteKey(kind,fast,hit,w,h);if(!seen.has(k)){seen.add(k);list.push([kind,fast,hit,w,h]);}};
-      for(let i=0;i<tiles.length;i++){
-        const p=tiles[i];
-        add(p.kind,p.fast,false,p.w,p.h);
-        if(p.kind==='red')add('blue',p.fast,false,p.w,p.h); // a spent red tile relights as a normal blue tile
-        else add(p.kind,p.fast,true,p.w,p.h);
-      }
+      const gen=prewarmGen, list=[], seen=new Set(), lo=Math.max(1,score-GAME.ACTIVE_BACK), hi=Math.min(GAME.TILES,score+GAME.ACTIVE_AHEAD+6);
+      const add=function(base,hit){ const q={type:base.type,star:base.star,hit:hit,fast:base.fast,w:base.w,h:base.h}; const k=tileSpriteKey(q); if(seen.has(k))return; seen.add(k); list.push(q); };
+      for(let i=lo;i<=hi&&i<tiles.length;i++){ const p=tiles[i]; if(p.broken)continue; add(p,false); add(p,true); }
       let idx=0;
       const step=function(deadline){
         prewarmId=null; if(gen!==prewarmGen||!tiles)return;
         let built=0;
-        while(idx<list.length&&built<6&&(built===0||!deadline||deadline.timeRemaining()>4)){
-          const q=list[idx++]; getTileSprite({kind:q[0],fast:q[1],hit:q[2],w:q[3],h:q[4]}); built++;
-        }
+        while(idx<list.length&&built<6&&(built===0||!deadline||deadline.timeRemaining()>4)){ getTileSprite(list[idx++]); built++; }
         if(gen===prewarmGen&&idx<list.length)prewarmId=requestIdleCallback(step,{timeout:500});
       };
       prewarmId=requestIdleCallback(step,{timeout:500});
     }
     function getTileSprite(p){
-      const key=tileSpriteKey(p.kind,p.fast,p.hit,p.w,p.h);
+      const key=tileSpriteKey(p);
       let s=tileSprites.get(key); if(s)return s;
+      const v=tileVisual(p);
       const cw=Math.ceil((p.w+TILE_PAD*2)*resScale), ch=Math.ceil((p.h+TILE_PAD*2)*resScale);
       const c=makeLayer(cw,ch); const g=c.getContext('2d');
       g.setTransform(resScale,0,0,resScale,TILE_PAD*resScale,TILE_PAD*resScale);
-      const colors=p.kind==='purple'?['#7221d8','#ce5dff','#6b22c7']:p.kind==='red'?['#a91c38','#ff526e','#8e1732']:['#087dde',p.hit?'#4ce5ff':'#1d9bff','#1662e7'];
-      g.save();
-      g.shadowBlur=p.fast?30:22; g.shadowColor=colors[1];
-      const grad=g.createLinearGradient(0,0,p.w,0); grad.addColorStop(0,colors[0]); grad.addColorStop(.48,colors[1]); grad.addColorStop(1,colors[2]);
-      g.fillStyle=grad; roundedTile(g,0,0,p.w,p.h,8); g.fill();
-      g.restore();
-      g.save(); g.globalAlpha=.34; g.fillStyle='#e6fdff'; roundedTile(g,7,3,p.w-14,3,3); g.fill();
-      g.globalAlpha=.16; g.strokeStyle='#e8fcff'; g.lineWidth=1;
-      for(let sx=16;sx<p.w-8;sx+=13){g.beginPath();g.moveTo(sx,8);g.lineTo(sx+6,14);g.stroke()}
-      g.restore();
+      if(v.dark){
+        // Black Shadow: black body with white glowing edges.
+        g.save(); g.shadowBlur=p.fast?28:20; g.shadowColor=v.glow;
+        const grad=g.createLinearGradient(0,0,p.w,0); grad.addColorStop(0,'#0a0a12'); grad.addColorStop(.5,'#22222f'); grad.addColorStop(1,'#0d0d16');
+        g.fillStyle=grad; roundedTile(g,0,0,p.w,p.h,8); g.fill(); g.restore();
+        g.save(); g.shadowBlur=9; g.shadowColor='#ffffff'; g.strokeStyle='rgba(255,255,255,.95)'; g.lineWidth=1.7; roundedTile(g,1.1,1.1,p.w-2.2,p.h-2.2,7); g.stroke(); g.restore();
+        g.save(); g.globalAlpha=.16; g.fillStyle='#ffffff'; roundedTile(g,8,3.2,p.w-16,2.2,2); g.fill(); g.restore();
+      }else{
+        g.save(); g.shadowBlur=p.fast?30:22; g.shadowColor=v.glow;
+        const grad=g.createLinearGradient(0,0,p.w,0); grad.addColorStop(0,v.c0); grad.addColorStop(.48,v.c1); grad.addColorStop(1,v.c2);
+        g.fillStyle=grad; roundedTile(g,0,0,p.w,p.h,8); g.fill(); g.restore();
+        g.save(); g.globalAlpha=v.star?.85:.36; g.fillStyle='#ffffff'; roundedTile(g,7,3,p.w-14,3,3); g.fill();
+        if(v.star){
+          g.globalAlpha=.95; g.shadowBlur=8; g.shadowColor='#ffffff'; g.strokeStyle='#ffffff'; g.lineWidth=1.6; roundedTile(g,1.1,1.1,p.w-2.2,p.h-2.2,7); g.stroke();
+        }else{
+          g.globalAlpha=.17; g.strokeStyle='#ffffff'; g.lineWidth=1;
+          for(let sx=16;sx<p.w-8;sx+=13){g.beginPath();g.moveTo(sx,8);g.lineTo(sx+6,14);g.stroke();}
+        }
+        g.restore();
+      }
       s={canvas:c};
-      // Generous cache so a full 100-tile run never evicts and re-rasterises (shadow-blurred) sprites mid-play.
-      if(tileSprites.size>=164){const first=tileSprites.keys().next().value; tileSprites.delete(first);}
+      if(tileSprites.size>=GAME.SPRITE_CACHE){const first=tileSprites.keys().next().value; tileSprites.delete(first);}
       tileSprites.set(key,s); return s;
+    }
+    // Simple, readable power symbols drawn on every visible special tile. pw = the tile's effective power (powerOf).
+    //  2 Water wave · 3 Spring up arrow · 4 Turbo double arrow · 5 Electric bolt · 6 Crumble crack
+    //  7 Lava flame · 8 Bubblegum dot · 9 Moon crescent · 10 Shadow eye
+    function drawPowerSymbol(g,pw,cx,cy,s){
+      g.save(); g.translate(cx,cy); g.lineCap='round'; g.lineJoin='round';
+      // Dark round badge behind every symbol: keeps it readable on bright tiles (yellow, lime, cyan), on the black
+      // Shadow tiles and while colours blend from one level to the next.
+      g.beginPath(); g.arc(0,0,s*1.3,0,6.3); g.fillStyle='rgba(6,9,20,.68)'; g.fill();
+      g.lineWidth=1; g.strokeStyle='rgba(255,255,255,.45)'; g.stroke();
+      g.shadowColor='rgba(0,0,0,.6)'; g.shadowBlur=2.2; g.shadowOffsetY=.7;
+      g.fillStyle='#ffffff'; g.strokeStyle='#ffffff';
+      if(pw===2){
+        g.lineWidth=1.8; g.beginPath();
+        for(let k=-1;k<=1;k+=2){ const y=k*2.3; g.moveTo(-s*.85,y+1); g.quadraticCurveTo(-s*.42,y-3,0,y); g.quadraticCurveTo(s*.42,y+3,s*.85,y-1); }
+        g.stroke();
+      }else if(pw===3){
+        g.lineWidth=2.4; g.beginPath(); g.moveTo(0,s*.58); g.lineTo(0,-s*.4); g.moveTo(-s*.5,0); g.lineTo(0,-s*.58); g.lineTo(s*.5,0); g.stroke();
+      }else if(pw===4){
+        g.lineWidth=2.1; g.beginPath(); g.moveTo(-s*.62,-s*.44); g.lineTo(-s*.12,0); g.lineTo(-s*.62,s*.44); g.moveTo(s*.04,-s*.44); g.lineTo(s*.54,0); g.lineTo(s*.04,s*.44); g.stroke();
+      }else if(pw===5){
+        g.beginPath(); g.moveTo(s*.2,-s*.74); g.lineTo(-s*.46,s*.08); g.lineTo(-s*.04,s*.08); g.lineTo(-s*.22,s*.74); g.lineTo(s*.46,-s*.1); g.lineTo(s*.04,-s*.1); g.closePath(); g.fill();
+      }else if(pw===6){
+        g.lineWidth=1.9; g.beginPath(); g.moveTo(-s*.56,-s*.46); g.lineTo(-s*.16,-s*.14); g.lineTo(-s*.34,s*.02); g.lineTo(s*.08,s*.26); g.lineTo(-s*.06,s*.56); g.moveTo(s*.08,s*.26); g.lineTo(s*.52,s*.42); g.moveTo(-s*.16,-s*.14); g.lineTo(s*.3,-s*.5); g.stroke();
+      }else if(pw===7){
+        g.beginPath(); g.moveTo(0,-s*.76); g.bezierCurveTo(s*.12,-s*.36,s*.56,-s*.2,s*.5,s*.24); g.bezierCurveTo(s*.46,s*.62,s*.18,s*.76,0,s*.76); g.bezierCurveTo(-s*.24,s*.76,-s*.52,s*.6,-s*.5,s*.22); g.bezierCurveTo(-s*.48,-s*.04,-s*.28,-s*.18,-s*.22,-s*.42); g.bezierCurveTo(-s*.04,-s*.3,s*.04,-s*.46,0,-s*.76); g.closePath(); g.fill();
+      }else if(pw===8){
+        g.beginPath(); g.arc(0,0,s*.42,0,6.3); g.fill();
+        g.shadowBlur=0; g.fillStyle='rgba(255,79,163,.9)'; g.beginPath(); g.arc(s*.1,s*.1,s*.16,0,6.3); g.fill();
+      }else if(pw===9){
+        const r=s*.6, d=s*.27, r2=s*.48, ix=(d*d+r*r-r2*r2)/(2*d), iy=Math.sqrt(Math.max(0,r*r-ix*ix)), a=Math.atan2(iy,ix), b=Math.atan2(iy,ix-d);
+        g.beginPath(); g.arc(0,0,r,a,Math.PI*2-a,false); g.arc(d,0,r2,b,Math.PI*2-b,false); g.closePath(); g.fill();
+      }else if(pw===10){
+        g.lineWidth=1.8; g.beginPath(); g.moveTo(-s*.8,0); g.quadraticCurveTo(0,-s*.74,s*.8,0); g.quadraticCurveTo(0,s*.74,-s*.8,0); g.closePath(); g.stroke();
+        g.beginPath(); g.arc(0,0,s*.25,0,6.3); g.fill();
+      }
+      g.restore();
     }
     function draw(t){
       // Blit cached background 1:1 in device pixels, then switch back to world units.
@@ -904,16 +1424,64 @@
       ctx.setTransform(resScale,0,0,resScale,0,0);
       if(shake>0)ctx.translate(Math.sin(t*91)*shake,Math.cos(t*73)*shake);
       const pulse=.5+.5*Math.sin(t*4);
-      for(let ti=0;ti<tiles.length;ti++){
+      const ballPy=ball.y-camera, gapRef=Math.max(28,gapMin||60);
+      // Only tiles that can be on screen (plus a small margin) are visited: the course has 1000 tiles.
+      const backN=Math.min(tiles.length-1,Math.ceil((H-ballPy)/gapRef)+4);
+      const aheadN=Math.min(GAME.TILES-score,Math.ceil(ballPy/gapRef)+6);
+      const lo=Math.max(0,score-backN), hi=Math.min(tiles.length-1,score+aheadN);
+      const mx=ball.x, my=ball.y;
+      const nearD=jumpApex*POWERS.SHADOW.REVEAL_NEAR, farD=jumpApex*POWERS.SHADOW.REVEAL_FAR;
+      for(let ti=lo;ti<=hi;ti++){
         const p=tiles[ti];
-        const y=p.y-camera;if(y<-40||y>H+40)continue;
-        if(p.disabled){
-          ctx.save(); ctx.globalAlpha=.13; ctx.fillStyle='#8b9ab5'; roundedTile(ctx,p.x,y,p.w,p.h,8); ctx.fill(); ctx.restore(); continue;
+        const y=p.y-camera; if(y<-60||y>H+60)continue;
+        const pw=powerOf(p), v=tileVisual(p);
+        const s=p.sprite||(p.sprite=getTileSprite(p));
+        if(p.broken){
+          // Crumble tile after it breaks: tumbles away and fades.
+          if(p.fallY>0&&p.fallY<340){
+            ctx.save(); ctx.globalAlpha=Math.max(0,1-p.fallY/300)*.85; ctx.translate(p.x+p.w/2,y+p.h/2+p.fallY); ctx.rotate((p.dir||1)*p.fallY*.01);
+            ctx.drawImage(s.canvas,-(p.w/2+TILE_PAD),-(p.h/2+TILE_PAD),p.w+TILE_PAD*2,p.h+TILE_PAD*2); ctx.restore();
+          }
+          continue;
         }
-        const s=p.sprite||(p.sprite=getTileSprite(p)); ctx.drawImage(s.canvas,p.x-TILE_PAD,y-TILE_PAD,(p.w+TILE_PAD*2),(p.h+TILE_PAD*2));
+        if(p.out>0){
+          // Shorted-out Electric / erupted Lava tile: a dim ghost, not solid.
+          ctx.save(); ctx.globalAlpha=.2; ctx.fillStyle=v.glow==='#ffffff'?'#9aa0b5':v.c1; roundedTile(ctx,p.x,y,p.w,p.h,8); ctx.fill();
+          ctx.globalAlpha=.5; ctx.strokeStyle='#ffffff'; ctx.lineWidth=1.2; roundedTile(ctx,p.x+1,y+1,p.w-2,p.h-2,7); ctx.stroke(); ctx.restore();
+          continue;
+        }
+        // Shadow tiles stay nearly dark until the ball gets close; their edges and symbol fade in together.
+        let alpha=1;
+        if(p.type===10){
+          const d=Math.hypot((p.x+p.w/2-mx)*.5,(p.y+p.h/2-my));
+          const k=clamp((farD-d)/(farD-nearD),0,1);
+          alpha=POWERS.SHADOW.MIN_ALPHA+(1-POWERS.SHADOW.MIN_ALPHA)*k*k*(3-2*k);
+        }
+        const shk=p.fuse>0?Math.sin(t*(p.pause?22:46)+p.index)*Math.min(1.6,(1-p.fuse/p.fuseMax)*2.2):0;
+        if(alpha<1)ctx.globalAlpha=alpha;
+        ctx.drawImage(s.canvas,p.x-TILE_PAD+shk,y-TILE_PAD,(p.w+TILE_PAD*2),(p.h+TILE_PAD*2));
+        // Power symbol on top of every special tile (colour blending never hides it).
+        if(p.star){
+          ctx.save(); ctx.translate(p.x+p.w/2+shk,y+p.h/2); ctx.lineJoin='round';
+          ctx.shadowColor='rgba(255,255,255,.9)'; ctx.shadowBlur=5; ctx.fillStyle='#ffc233'; ctx.strokeStyle='rgba(150,86,0,.75)'; ctx.lineWidth=1;
+          ctx.beginPath();
+          for(let k=0;k<10;k++){ const rr=k%2?3.1:7.2, a=-Math.PI/2+k*Math.PI/5; if(k)ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr); }
+          ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+        }else if(pw>1){
+          drawPowerSymbol(ctx,pw,p.x+p.w/2+shk,y+p.h/2,SYMBOL_SIZE);
+        }
+        if(alpha<1)ctx.globalAlpha=1;
+        // Fuse bar along the bottom edge: time left on Electric, Crumble and Lava tiles. While the fuse is paused
+        // (ball on the tile, next tile patrolling out of reach) the bar stays put and blinks slowly instead of draining.
+        if(p.fuse>0&&p.fuseMax>0){
+          const k=clamp(p.fuse/p.fuseMax,0,1), fc=pw===5?'#fff27a':pw===6?'#ffb066':'#ff5a3c';
+          const bx=p.x+8, bw=p.w-16, by=y+p.h-4.2;
+          ctx.save(); ctx.globalAlpha=.35; ctx.fillStyle='#000000'; ctx.fillRect(bx,by,bw,2.6);
+          ctx.globalAlpha=p.pause?.4+.35*Math.sin(t*9):.95; ctx.fillStyle=fc; ctx.shadowColor=fc; ctx.shadowBlur=6; ctx.fillRect(bx,by,bw*k,2.6); ctx.restore();
+        }
         if(p.checkpoint||p.goal){
           const cx=p.x+p.w/2, cy=y-11-pulse*2;
-          ctx.save(); ctx.fillStyle=p.goal?'#ffe38a':'#ffd76a'; ctx.globalAlpha=.88;
+          ctx.save(); ctx.fillStyle=p.goal?'#ffe38a':'#ffd76a'; ctx.globalAlpha=.9; ctx.shadowColor='#ffd76a'; ctx.shadowBlur=8;
           ctx.beginPath();
           if(p.goal){ctx.moveTo(cx,cy-5);ctx.lineTo(cx+5,cy);ctx.lineTo(cx,cy+5);ctx.lineTo(cx-5,cy);ctx.closePath();}
           else ctx.arc(cx,cy,3.2,0,6.3);
@@ -936,6 +1504,19 @@
         const sq=clamp(ballSquash,-1,1), sx=1+.13*sq, sy=1-.16*sq;
         ctx.save(); ctx.translate(ball.x,ball.y-camera); ctx.scale(sx,sy);
         ctx.drawImage(ballSprite,-BALL_HALF,-BALL_HALF,BALL_HALF*2,BALL_HALF*2); ctx.restore();
+      }
+      // Floating power popups (+chain, shield, Moon bonus) drawn last in world space.
+      let any=false;
+      for(let i=0;i<popups.length;i++)if(popups[i].on){any=true;break;}
+      if(any){
+        ctx.save(); ctx.textAlign='center'; ctx.font='700 15px system-ui, -apple-system, Segoe UI, sans-serif'; ctx.lineJoin='round';
+        for(let i=0;i<popups.length;i++){
+          const q=popups[i]; if(!q.on)continue;
+          const py=q.y-camera; if(py<-30||py>H+30)continue;
+          ctx.globalAlpha=clamp(q.life/q.max*1.7,0,1); ctx.lineWidth=3.5; ctx.strokeStyle='rgba(0,0,0,.62)'; ctx.strokeText(q.text,q.x,py);
+          ctx.fillStyle=q.color; ctx.fillText(q.text,q.x,py);
+        }
+        ctx.restore();
       }
     }
 
@@ -984,7 +1565,7 @@
       if(worldChanged&&tiles){
         // Screen geometry (e.g. split-screen / rotation) changed the world: rebuild the same seeded course at the
         // current tile without losing score, points, combo progress or the saved checkpoint.
-        const keep={seed:runSeed,startIndex:score,points:points,checkpoint:checkpoint,checkpointUsed:checkpointUsed};
+        const keep={seed:runSeed,startIndex:score,points:points,checkpoint:checkpoint,checkpointUsed:checkpointUsed,shield:shield};
         init(keep);
         last=performance.now();
       }
@@ -1006,9 +1587,17 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,jumpVel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed};},
+      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,springVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
+      skipLevel,
+      // Test hooks (used by the automated power checks; harmless in play).
+      debugSetTile(index,patch){const p=tiles&&tiles[index];if(!p)return null;Object.assign(p,patch);p.sprite=null;return true;},
+      debugRescue(){if(shield)rescueWithShield();return shield;},
+      // Drops the ball from just above tile `index` so the next frames land on it (used by the automated power checks).
+      debugDrop(index,vx){const p=tiles&&tiles[clamp(Math.round(index),1,GAME.TILES)];if(!p)return null;for(let k=0;k<p.index;k++)tiles[k].hit=true;score=p.index-1;lastSafe=p.index-1;level=levelForScore(p.index);tilePace=tilePaceAt(level);ball.x=p.x+p.w/2;ball.y=p.y-ball.r-3;ball.vx=vx||0;ball.vy=0;ball.grounded=false;ball.platform=null;ball.slideVx=0;ball.burstVx=0;ball.lowGravity=false;camera=Math.min(0,ball.y-H*.58);return {x:p.x,y:p.y,w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star};},
+      // Teleports the ball just below the bottom of the screen in free fall (same condition as falling off the course).
+      debugFall(){ball.grounded=false;ball.platform=null;ball.vy=200;ball.y=camera+H+400;},
       audio(){const a=typeof audio!=='undefined'&&audio?audio:{state:'none'};return {contextState:a.state,musicOn:!!musicTimer,musicBus:!!musicBus,musicStep};},
-      tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,kind:p.kind,fast:p.fast,checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit}));}
+      tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star,intro:!!p.intro,fast:p.fast,sweep:p.sweep,dir:p.dir,dx:p.dx,checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit,broken:!!p.broken,out:+p.out.toFixed(2),fuse:+p.fuse.toFixed(2),fuseMax:+p.fuseMax.toFixed(2),pause:!!p.pause}));}
     };
 
     /* ---------- input ---------- */
