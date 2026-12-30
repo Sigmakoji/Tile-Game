@@ -6,12 +6,12 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.7 (8), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.8 (9), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
-- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.7, code 8) both
-  carry the current web build (1000 tiles / 10 powered colour worlds, tile powers, power fairness gates,
-  spacing config, plus checkpoints, combo and the earlier touch/lag fixes). The APK is signed with the
-  same release key as 1.0.6, so it upgrades in place.
+- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.8, code 9) both
+  carry the current web build (1000 tiles / 10 powered colour worlds, persistent Water slide, fast-patrolling
+  Wind tiles, 35% faster tile movement, power fairness gates, spacing config, plus checkpoints, combo and the
+  earlier touch/lag fixes). The APK is signed with the same release key as 1.0.7, so it upgrades in place.
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
 - Controls: the start / pause card offers a **Controls** choice before starting — **Touch** (default) or
@@ -48,21 +48,24 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
 - Gameplay: **1000 tiles across 10 colour worlds** (100 tiles each, ending at tile 1000). Each world has
   its own colour, background and power, and the first 5 tiles of a world show that power in a gentler form.
   Every tile's power is fixed when the course is generated (`type` 1..10); the colour blend over tiles
-  80–99 of a world is visual only. The ten powers: 1 Calm (none), 2 Water (slide after landing), 3 Spring
-  (auto-bounce over the next tile), 4 Turbo (forward burst), 5 Electric (fuse → zap; chained jumps off earn
+  80–99 of a world is visual only. The ten powers: 1 Calm (none), 2 Water (persistent slide after
+  landing — the slide barely fades, so an idle ball slides off the tile edge and falls; steering against it
+  cancels quickly), 3 Wind (green tile; no ball effect, the tile itself patrols at the fast sweep range and
+  the old automatic bounce is gone), 4 Turbo (forward burst), 5 Electric (fuse → zap; chained jumps off earn
   a growing bonus), 6 Crumble (cracks, then breaks away for good), 7 Lava (jump almost immediately or it
   erupts), 8 Bubblegum (sticky, shorter next jump), 9 Moon (higher, floatier jump; +50 one-time first-hit
   bonus) and 10 Shadow (black tile with white glowing edges, fades in when the ball is near, mixes all ten
-  powers). About 80% of tiles use the world's own power and 20% remix an earlier one; rare white star tiles
-  (world 2+) charge a one-time shield that rescues the ball from one fall. Every special tile carries a
-  symbol on a dark round badge, and Electric/Crumble/Lava show a fuse bar.
+  powers, including Wind which then also patrols fast). About 80% of tiles use the world's own power and 20%
+  remix an earlier one; rare white star tiles (world 2+) charge a one-time shield that rescues the ball from
+  one fall. Every special tile carries a symbol on a dark round badge (Wind uses speed streaks with a curled
+  gust), and Electric/Crumble/Lava show a fuse bar.
 - Fairness: clear gap = 60% of the average length of neighbouring tiles, hardest normal jump = 80% of the
   maximum jump, tiles never touch or overlap. At generation, Bubblegum gaps are capped to the short jump and
   every power's forced/shortened jump is reach-checked (next tile slid sideways or the power downgraded). At
   runtime, a timed tile's fuse only drains while the next tile is actually reachable from where the ball
-  stands (otherwise the bar freezes and blinks, then resumes with the remaining time), and a Spring only
-  auto-bounces when the bounce can land on the next tile or the one after it. `N` is not bound in game;
-  `skipLevel` remains only as a console/test hook on `__glowstepHost`.
+  stands (otherwise the bar freezes and blinks, then resumes with the remaining time). Wind tiles need no
+  gate because they have no ball effect: the ball just stands on the fast-moving tile and jumps normally.
+  `N` is not bound in game; `skipLevel` remains only as a console/test hook on `__glowstepHost`.
 - Checkpoints, combo and persistence: tiles 10, 20, …, 990 are gold-marked blue checkpoints (every world
   start 100, 200, …, 900 included); first landing saves a resume point (`seed`, tile, points). The loss
   overlay shows best/reached tiles and offers **Resume Level L** plus **Restart run** when a checkpoint
@@ -81,7 +84,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.7 -VersionCode 8
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.8 -VersionCode 9
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web

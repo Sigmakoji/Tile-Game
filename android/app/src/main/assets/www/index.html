@@ -163,7 +163,7 @@
 
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
-    let GRAVITY=1600, jumpVel=566, moonJumpVel=900, springVel=900, bubbleJumpVel=560, bubbleGentleJumpVel=640;
+    let GRAVITY=1600, jumpVel=566, moonJumpVel=900, bubbleJumpVel=560, bubbleGentleJumpVel=640;
     let hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82, jumpApex=0;
 
     /* =====================================================================
@@ -196,7 +196,7 @@
       JUMP_HEIGHT_MARGIN: 1.0,                    // extra headroom on top of the 80% rule
       MAX_JUMP_AIRTIME: 0.58,                     // seconds for the hardest gap jump (up to that gap and back down); gravity is solved from it (0 = use GRAVITY_FALLBACK)
       GRAVITY_FALLBACK: 1600,                     // gravity used only when MAX_JUMP_AIRTIME is 0
-      // Power jump velocities (Moon, Spring, Bubblegum) are derived from jumpApex in POWERS below.
+      // Power jump velocities (Moon, Bubblegum) are derived from jumpApex in POWERS below.
 
       // ---- Ball sideways movement (scaled by hs = gapAvg / H_SPEED_REF_GAP, clamped) ----
       H_ACCEL_BASE: 1050,                         // horizontal acceleration while left/right is held
@@ -206,9 +206,9 @@
       H_VX_DRAG: 0.001,                           // ball.vx is multiplied by H_VX_DRAG^dt every second (higher = quicker stop)
 
       // ---- Tile sideways movement (patrol sweeps), as fractions of the world width ----
-      TILE_BASE_SPAN: 0.20,                       // sweep=1 tile at level-1 pace
+      TILE_BASE_SPAN: 0.27,                       // sweep=1 tile at level-1 pace (0.27 × world width per second; raised 1.35× with TILE_MAX_SPAN)
       TILE_SWEEP_MAX: 1.70,                       // fastest patrol sweep
-      TILE_MAX_SPAN: 0.50,                        // hard ceiling: half a screen per second
+      TILE_MAX_SPAN: 0.675,                       // hard ceiling: 0.675 screen widths per second (also 1.35×, so every level is 35% faster with the same growth curve)
       TILE_TURN_SPAN: 0.035,                      // soft turnaround zone in front of each wall
       SWEEP_NORMAL_MIN: 0.78, SWEEP_NORMAL_MAX: 1.02, SWEEP_NORMAL_FLOOR: 0.55, SWEEP_NORMAL_CAP: 1.15,
       SWEEP_FAST_MIN: 1.45, SWEEP_FAST_MAX: 1.70, SWEEP_FAST_FLOOR: 0.75, SWEEP_FAST_CAP: 1.70,
@@ -236,7 +236,7 @@
     const PALETTE = {
       1:{ tile:'#2F6BFF', bg:'#0B1E4D' },   // Blue Calm
       2:{ tile:'#14C8C8', bg:'#06393D' },   // Blue-green Water
-      3:{ tile:'#2ECC71', bg:'#0C3B22' },   // Green Spring
+      3:{ tile:'#2ECC71', bg:'#0C3B22' },   // Green Wind (fast-patrolling tile)
       4:{ tile:'#A4E035', bg:'#2C3D0C' },   // Lime Turbo
       5:{ tile:'#FFD93D', bg:'#5C4A00' },   // Yellow Electric
       6:{ tile:'#FF922B', bg:'#4D2500' },   // Orange Crumble
@@ -245,7 +245,7 @@
       9:{ tile:'#9B5CFF', bg:'#23104A' },   // Purple Moon
       10:{ tile:'#15151F', bg:'#050508' }   // Black Shadow (white glowing edges)
     };
-    const POWER_NAMES=['','Calm','Water','Spring','Turbo','Electric','Crumble','Lava','Bubblegum','Moon','Shadow'];
+    const POWER_NAMES=['','Calm','Water','Wind','Turbo','Electric','Crumble','Lava','Bubblegum','Moon','Shadow'];
     // Every power timing and strength lives here. Apex multipliers are relative to the normal max jump height (jumpApex).
     const POWERS = {
       REMIX_CHANCE: 0.20,            // 20% of tiles (after the first 5 of a level) remix a power from an earlier level; 80% use the level's own power
@@ -255,8 +255,11 @@
       INTRO_SWEEP_MULT: 0.84,
       INTRO_FUSE_MULT: 1.6,          // Electric / Lava / Crumble timers last longer on intro tiles
       STAR: { CHANCE: 0.025, MIN_GAP: 22, PITY_GAP: 70 }, // rare white star tile: one-time shield against a fall
-      WATER: { SLIDE_MULT: 0.55, SLIDE_DECAY: 0.03, STEER_CANCEL: 0.0004, MIN_DIR_VX: 24 }, // slide speed = hMax × SLIDE_MULT, decays by SLIDE_DECAY^dt
-      SPRING: { APEX_MULT: 1.60 },   // automatic bounce; apex = jumpApex × APEX_MULT (clears the next tile)
+      // slide speed = hMax × SLIDE_MULT and decays by SLIDE_DECAY^dt. The decay is slow on purpose: the slide persists, so a
+      // ball left standing on a Water tile keeps sliding and slides off the edge and falls. Steering against the slide
+      // cancels it quickly (STEER_CANCEL).
+      WATER: { SLIDE_MULT: 0.26, SLIDE_DECAY: 0.84, STEER_CANCEL: 0.0004, MIN_DIR_VX: 24 },
+      // 3 Wind has no ball effect (no auto-bounce): the green tile itself patrols at the fast sweep range (SPACING.SWEEP_FAST_*).
       TURBO: { SPEED_MULT: 1.70, DECAY: 0.02, MIN_DIR_VX: 24 }, // burst speed = hMax × SPEED_MULT, decays by DECAY^dt
       ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12 }, // stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus
       CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY and falls away
@@ -267,17 +270,18 @@
       REACH_SAFE: 0.92,              // generator reach checks require needed sideways travel ≤ REACH_SAFE × available travel
       DOWNGRADE_ON_FAIL: true,       // if a power tile still fails its reach check, it becomes a safe Calm tile
       // Runtime fairness gate (tiles patrol, so a landing that is fine in the generated layout can be out of reach at
-      // the moment a fuse runs out or a Spring fires):
+      // the moment a fuse runs out):
       //  - a timed tile's fuse only drains while the ball is standing on it and could actually jump to the next tile
       //    right now; if the next tile has patrolled out of reach the fuse pauses (slow-blinking bar) and resumes
-      //    with the full remaining time as soon as the jump is possible again;
-      //  - a Spring only auto-bounces when the bounce can land on the next tile or the one after it, otherwise the
-      //    ball sticks and jumps off normally.
+      //    with the full remaining time as soon as the jump is possible again.
+      // Wind (3) is a normal solid tile, so it needs no gate: the ball simply stands on the fast-moving tile and jumps
+      // off with a normal jump whenever the player (or the fuse gate) likes.
       FAIR: { LAND_PAD: 26 }  // LAND_PAD: px of margin inside the landing tile's edges the ball's reach must overlap
     };
     // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop. The pace rises every
     // level along a concave curve (quarter sine) and becomes straight at Vmax from level 6 on. Vmax is derived
-    // from the hard ceiling (half a screen per second) so the fastest tile reaches it exactly and never exceeds it.
+    // from the hard ceiling (0.675 screen widths per second) so the fastest tile reaches it exactly and never exceeds it.
+    // Both spans scale together, so Vmax (and the growth curve) is unchanged when the overall tile speed is raised.
     const TILE_PACE_MAX=SPACING.TILE_MAX_SPAN/(SPACING.TILE_BASE_SPAN*SPACING.TILE_SWEEP_MAX); // Vmax pace (≈1.47x) where the curve levels off
     const TILE_VMAX_LEVEL=6;        // level at which the curve reaches Vmax; later levels stay flat (straight) at Vmax
     const TRAIL_LEN=15;
@@ -317,7 +321,7 @@
     const LEVEL_STYLES = {
       1: { width:1.30, fast:.05, sweep:.68, offset:.60, gapSpread:.30 },  // Calm — gentle, wide start
       2: { width:1.14, fast:.12, sweep:.84, offset:.85, gapSpread:.60 },  // Water
-      3: { width:1.06, fast:.20, sweep:.94, offset:.95, gapSpread:.90 },  // Spring
+      3: { width:1.06, fast:.20, sweep:.94, offset:.95, gapSpread:.90 },  // Wind — green tiles patrol fast
       4: { width:.98, fast:.26, sweep:1.00, offset:1.00, gapSpread:1.00 }, // Turbo
       5: { width:1.00, fast:.25, sweep:1.00, offset:.95, gapSpread:1.00 }, // Electric
       6: { width:1.00, fast:.22, sweep:1.00, offset:.95, gapSpread:1.00 }, // Crumble
@@ -438,7 +442,6 @@
       }else GRAVITY=SPACING.GRAVITY_FALLBACK;
       jumpVel=Math.sqrt(2*GRAVITY*jumpApex);
       moonJumpVel=jumpVel*Math.sqrt(POWERS.MOON.JUMP_APEX_MULT);
-      springVel=jumpVel*Math.sqrt(POWERS.SPRING.APEX_MULT);
       bubbleJumpVel=jumpVel*Math.sqrt(POWERS.BUBBLEGUM.JUMP_APEX_MULT);
       bubbleGentleJumpVel=jumpVel*Math.sqrt(POWERS.BUBBLEGUM.GENTLE_APEX_MULT);
       gapAvg=gapCount>0?gapSum/gapCount:gapAvg;
@@ -485,8 +488,6 @@
     }
     // Timed tiles (5 / 6 / 7): can the ball jump off to the next tile right now?
     function canLeaveTo(p){ const next=tiles[p.index+1]; return next?canLandOn(next,p,jumpVel,GRAVITY):true; }
-    // Spring (3): would the automatic bounce land on the next tile or the one after it?
-    function springCanLand(p){ return canLandOn(tiles[p.index+1],p,springVel,GRAVITY)||canLandOn(tiles[p.index+2],p,springVel,GRAVITY); }
 
     /* ---------- power reach checks (run when the course is generated) ---------- */
     // Sideways distance covered from a standstill in t seconds while holding a direction (same drag model as update()).
@@ -529,8 +530,8 @@
     // For every tile, checks the jump(s) its power forces or shortens against the next tile(s) and moves the next tile
     // sideways (or, as a last resort, turns the power tile into a safe Calm tile) until the landing is reachable.
     //  - Moon (9): longer, floatier jump.  - Bubblegum (8): shorter next jump (gap already capped by enforceBubbleGaps).
-    //  - Lava (7): must jump within its fuse, so the fuse time counts toward the reach.  - Spring (3): auto-bounce, and both
-    //    the next tile and the tile after it must be reachable with the bounce.  - Everything else: normal jump.
+    //  - Lava (7): must jump within its fuse, so the fuse time counts toward the reach.  - Everything else (Calm, Water,
+    //    Wind, Turbo, Electric, Crumble, Shadow): normal jump to the next tile.
     function validateReach(){
       const n=tiles.length;
       const check=function(A,B,v,g,extra){
@@ -553,7 +554,6 @@
         else if(pw===8){ v=bubbleVelFor(A); }
         else if(pw===7){ extra=lavaFuseFor(A)*POWERS.LAVA.REACH_USE; }
         check(A,B,v,g,extra);
-        if(powerOf(A)===3){ const C=tiles[j+2]; if(C)check(A,C,springVel,GRAVITY,0); }
       }
     }
 
@@ -607,6 +607,7 @@
           const since=i-lastStar;
           if(since>=P.STAR.MIN_GAP&&(rng()<P.STAR.CHANCE||since>=P.STAR.PITY_GAP)){ star=true; type=1; mix=0; lastStar=i; }
         }
+        const effPw=type===10?(mix||10):type;   // Wind (3) tiles, including Shadow tiles mixing Wind, always patrol fast
         const fast=!star&&!intro&&!isCheckpoint&&!isGoal&&rng()<st.fast*(breather?S.FAST_BREATHER_ODDS_MULT:1);
         const widthScale=st.width*(intro?P.INTRO_WIDTH_MULT:1)*(breather?S.BREATHER_WIDTH_MULT:1)*((isCheckpoint||isGoal)?S.CHECKPOINT_WIDTH_MULT:1);
         const w=quant4(clamp((fast?rngRange(rng,S.FAST_WIDTH_MIN,S.FAST_WIDTH_MAX):rngRange(rng,S.WIDTH_MIN,S.WIDTH_MAX))*wf*widthScale,S.MIN_WIDTH,W-20));
@@ -618,7 +619,9 @@
         const y=prevY-h-clear;
         noteGap(prevY-y);
         const sweepScale=(st.sweep||1)*(intro?P.INTRO_SWEEP_MULT:breather?S.SWEEP_BREATHER_MULT:1)*((isCheckpoint||isGoal)?S.SWEEP_SOLID_MULT:1);
-        let sweep=fast?clamp(rngRange(rng,S.SWEEP_FAST_MIN,S.SWEEP_FAST_MAX)*sweepScale,S.SWEEP_FAST_FLOOR,S.SWEEP_FAST_CAP):clamp(rngRange(rng,S.SWEEP_NORMAL_MIN,S.SWEEP_NORMAL_MAX)*sweepScale,S.SWEEP_NORMAL_FLOOR,S.SWEEP_NORMAL_CAP);
+        // Green Wind tiles (power 3) use the fast sweep range even when they were not rolled as fast tiles; intro Wind
+        // tiles (first 5 of level 3) are still capped to the gentle SWEEP_SOLID_CAP below.
+        let sweep=(fast||effPw===3)?clamp(rngRange(rng,S.SWEEP_FAST_MIN,S.SWEEP_FAST_MAX)*sweepScale,S.SWEEP_FAST_FLOOR,S.SWEEP_FAST_CAP):clamp(rngRange(rng,S.SWEEP_NORMAL_MIN,S.SWEEP_NORMAL_MAX)*sweepScale,S.SWEEP_NORMAL_FLOOR,S.SWEEP_NORMAL_CAP);
         if(isCheckpoint||isGoal||intro)sweep=Math.min(sweep,S.SWEEP_SOLID_CAP);
         const off=startOff*(st.offset||1)*(intro?P.INTRO_OFFSET_MULT:1);
         const x=clamp(prevX+rngRange(rng,-off,off),S.EDGE_MARGIN,W-w-S.EDGE_MARGIN);
@@ -812,16 +815,13 @@
       }
     }
     function startSound(){sfx(392,.22,.06,'sine',{echo:true,echoAmt:.25});sfx(587.33,.32,.05,'sine',{when:.09,echo:true,echoAmt:.3});}
-    // Jump flavour by the tile the ball leaves: normal, Moon (floaty rise), Bubblegum (short pop) or Spring (boing).
+    // Jump flavour by the tile the ball leaves: normal, Moon (floaty rise) or Bubblegum (short pop).
     function jumpSound(kind){
       if(kind==='moon'){
         sfx(330,.34,.06,'sine',{glideTo:620,echo:true,echoAmt:.28});
         sfx(495,.26,.03,'triangle',{glideTo:930,when:.03});
       }else if(kind==='bubble'){
         sfx(270,.15,.06,'sine',{glideTo:400});
-      }else if(kind==='spring'){
-        sfx(210,.26,.08,'triangle',{glideTo:660});
-        sfx(420,.18,.035,'sine',{when:.04,glideTo:880});
       }else sfx(300,.16,.06,'triangle',{glideTo:480});
     }
     const PENTA=[0,2,4,7,9,12,14,16,19,21];
@@ -840,7 +840,7 @@
     // Short accent layered on top of the landing chime, one per power (Calm has none).
     function powerLandSound(pw){
       if(pw===2){ sfx(540,.13,.05,'sine',{glideTo:300}); sfx(760,.1,.03,'sine',{when:.05,glideTo:420}); }
-      else if(pw===3){ sfx(220,.24,.08,'triangle',{glideTo:680}); sfx(440,.16,.035,'sine',{when:.04,glideTo:900}); }
+      else if(pw===3){ sfx(480,.13,.05,'sine',{glideTo:960}); sfx(700,.1,.03,'triangle',{when:.04,glideTo:1180}); }   // Wind: quick rising whoosh
       else if(pw===4){ sfx(280,.18,.06,'sawtooth',{glideTo:860}); sfx(560,.12,.03,'triangle',{when:.03,glideTo:1100}); }
       else if(pw===5){ sfx(1180,.07,.035,'square',{glideTo:900}); sfx(1500,.05,.025,'square',{when:.05}); }
       else if(pw===6){ sfx(120,.14,.06,'square',{glideTo:70}); }
@@ -1042,20 +1042,16 @@
         elecChain=0; updateHud(); return;
       }
       if(pw===2){
-        // Water: the ball slides a little after landing (direction: held input, else travel direction, else the tile's sweep).
+        // Water: the ball starts sliding on landing (direction: held input, else travel direction, else the tile's sweep).
+        // The slide barely decays, so it keeps carrying the ball and an idle ball slides off the tile edge and falls;
+        // holding the opposite direction cancels the slide quickly.
         const d=heldDir||(Math.abs(ball.vx)>=P.WATER.MIN_DIR_VX?Math.sign(ball.vx):(p.dir||1));
         ball.slideVx=d*hMax*P.WATER.SLIDE_MULT;
         spawnParticles(ball.x,ball.y+ball.r,['#8ff5f5','#14C8C8','#ffffff'],6,.5,45);
       }else if(pw===3){
-        // Spring: automatic bounce (no input needed) that clears the next tile; air control stays with the player.
-        // Fairness gate: only bounces when the bounce can actually land on the next tile or the tile after it. If
-        // both are out of reach right now the ball sticks to the landing and jumps off later like a normal tile.
-        if(springCanLand(p)){
-          ball.vy=-springVel; ball.grounded=false; ball.platform=null; ball.lowGravity=false; coyote=0; ballSquash=-1;
-          addShake(TUNE.SHAKE_LAND);
-          spawnParticles(ball.x,ball.y+ball.r,['#8dffbc','#2ECC71','#eafff3'],8,1.0,80);
-          spawnPopup(ball.x,ball.y-36,'Spring!','#a9ffcd');
-        }
+        // Wind: no ball effect at all (the old auto-bounce is gone). The green tile itself patrols fast, so the ball
+        // lands, rides it and jumps off with a normal jump whenever the player wants.
+        spawnParticles(ball.x,ball.y+ball.r,['#8dffbc','#2ECC71','#eafff3'],4,.35,50);
       }else if(pw===4){
         // Turbo: quick burst forward.
         const d=heldDir||(Math.abs(ball.vx)>=P.TURBO.MIN_DIR_VX?Math.sign(ball.vx):(p.dir||1));
@@ -1381,7 +1377,7 @@
       tileSprites.set(key,s); return s;
     }
     // Simple, readable power symbols drawn on every visible special tile. pw = the tile's effective power (powerOf).
-    //  2 Water wave · 3 Spring up arrow · 4 Turbo double arrow · 5 Electric bolt · 6 Crumble crack
+    //  2 Water wave · 3 Wind speed streaks · 4 Turbo double arrow · 5 Electric bolt · 6 Crumble crack
     //  7 Lava flame · 8 Bubblegum dot · 9 Moon crescent · 10 Shadow eye
     function drawPowerSymbol(g,pw,cx,cy,s){
       g.save(); g.translate(cx,cy); g.lineCap='round'; g.lineJoin='round';
@@ -1396,7 +1392,11 @@
         for(let k=-1;k<=1;k+=2){ const y=k*2.3; g.moveTo(-s*.85,y+1); g.quadraticCurveTo(-s*.42,y-3,0,y); g.quadraticCurveTo(s*.42,y+3,s*.85,y-1); }
         g.stroke();
       }else if(pw===3){
-        g.lineWidth=2.4; g.beginPath(); g.moveTo(0,s*.58); g.lineTo(0,-s*.4); g.moveTo(-s*.5,0); g.lineTo(0,-s*.58); g.lineTo(s*.5,0); g.stroke();
+        // Wind: speed streaks (a curled gust over a long streak) — the fast-moving green tile.
+        g.lineWidth=1.9; g.beginPath();
+        g.moveTo(-s*.66,-s*.44); g.lineTo(s*.22,-s*.44); g.quadraticCurveTo(s*.58,-s*.44,s*.58,-s*.18); g.quadraticCurveTo(s*.58,s*.08,s*.22,s*.08); g.lineTo(-s*.06,s*.08);
+        g.moveTo(-s*.84,s*.44); g.lineTo(s*.5,s*.44);
+        g.stroke();
       }else if(pw===4){
         g.lineWidth=2.1; g.beginPath(); g.moveTo(-s*.62,-s*.44); g.lineTo(-s*.12,0); g.lineTo(-s*.62,s*.44); g.moveTo(s*.04,-s*.44); g.lineTo(s*.54,0); g.lineTo(s*.04,s*.44); g.stroke();
       }else if(pw===5){
@@ -1587,7 +1587,7 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,springVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
+      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
       skipLevel,
       // Test hooks (used by the automated power checks; harmless in play).
       debugSetTile(index,patch){const p=tiles&&tiles[index];if(!p)return null;Object.assign(p,patch);p.sprite=null;return true;},
