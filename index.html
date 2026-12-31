@@ -1424,12 +1424,21 @@
       if(!ball.grounded)ball.platform=null;
       const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
       const nq=tr[ball.trailHead];nq.x=ball.x;nq.y=ball.y;nq.a=1;ball.trailHead=(ball.trailHead+1)%TRAIL_LEN;
-      // Climb gently, but as soon as the ball is falling follow it fast and lead the view downward (by a capped share of
-      // its fall speed), keeping the ball high on screen so the tiles below and the landing spot arrive in time.
+      // The view is a steady frame: jumps and landings inside the play band never move it, and there is no zoom.
+      // It only scrolls once after the ball lands near the top edge, and follows real drops below the last safe
+      // tile so the tiles underneath (and the landing tile) arrive on screen with the ball.
       const falling=!ball.grounded&&ball.vy>0;
-      const fallLead=falling?Math.min(H*.45,Math.max(0,ball.vy)*.20):0;
-      const target=Math.min(0,ball.y-H*.58+fallLead);
-      camera+=(target-camera)*Math.min(1,dt*(falling?28:((ball.y-camera)>H*.70?12:4)));
+      const from=tiles[clamp(lastSafe,0,GAME.TILES)];
+      const dropping=falling&&ball.y>from.y+30;
+      const ballY=ball.y-camera;
+      if(dropping){
+        if(ballY>H*.62){ const target=Math.min(0,ball.y-H*.62); camera+=(target-camera)*Math.min(1,dt*22); }
+      }else if(ball.grounded&&ballY<H*.24){
+        const target=Math.min(0,ball.y-H*.48); camera+=(target-camera)*Math.min(1,dt*4.5);
+      }else if(ballY<H*.10){
+        // Only the tall power jumps can reach this high: keep the ball on screen, then re-centre on landing.
+        const target=Math.min(0,ball.y-H*.10); camera+=(target-camera)*Math.min(1,dt*18);
+      }
       // The home tile (index 0) is the lowest surface. The run ends only once no tile top is below the ball any more;
       // merely leaving the old screen-bottom threshold while lower tiles exist no longer ends the run.
       if(ball.y-ball.r>tiles[0].y){
