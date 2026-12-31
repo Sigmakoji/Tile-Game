@@ -12,7 +12,7 @@
     (function(){var d=document.documentElement,n=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;if(n){d.classList.add('native');var mf=document.querySelector('link[rel="manifest"]');if(mf)mf.parentNode.removeChild(mf);}var m='';try{m=localStorage.getItem('glowstep-controls')||''}catch(e){}if(m!=='touch'&&m!=='buttons'){m=n||(window.matchMedia&&matchMedia('(pointer: coarse)').matches)?'touch':'buttons'}if(d.dataset)d.dataset.controls=m;})();
   </script>
   <style>
-    :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.9); }
+    :root { color-scheme: dark; --cyan:#45dfff; --blue:#176dff; --ink:#061126; --panel:rgba(8,22,51,.9); --btn-bg:#23345f; --btn-hover:#324269; --btn-press:#202f55; --btn-strong:#2d3e66; --btn-strong-hover:#3c4b71; --btn-active:#3c4b71; --btn-active-hover:#4a587b; --btn-border:#62708f; --btn-border-strong:#9ba6ba; --btn-ink:#f4fbff; }
     * { box-sizing:border-box; }
     html, body { height:100%; }
     body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; overflow:hidden; overscroll-behavior:none; touch-action:manipulation; -webkit-tap-highlight-color:transparent; -webkit-text-size-adjust:100%; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); font-family:Inter,ui-sans-serif,system-ui,sans-serif; color:#eaf8ff; background:radial-gradient(circle at 50% 0%,#10285c 0,#060b1c 44%,#02040d 100%); }
@@ -22,37 +22,41 @@
     .hint { color:#a7c6e9; font-size:.78rem; }
     .game { position:relative; aspect-ratio:16/9; overflow:hidden; border:1px solid rgba(103,223,255,.48); border-radius:24px; background:#03081a; box-shadow:0 0 0 1px rgba(51,130,255,.2), 0 18px 70px rgba(0,0,0,.55), inset 0 0 65px #123b8c33; }
     canvas { width:100%; height:100%; display:block; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-    /* Compact in-run combo badge and toast (checkpoint / level callouts). */
-    .combo-badge { position:absolute; left:50%; top:72px; z-index:2; transform:translate(-50%,-6px) scale(.92); padding:6px 12px; border-radius:999px; border:1px solid #58dbff66; background:#05122ad9; color:#d7f4ff; font-size:.68rem; font-weight:900; letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; opacity:0; pointer-events:none; text-shadow:0 0 12px #45dfff66; transition:opacity .16s,transform .16s,background .16s,border-color .16s,color .16s; }
-    .combo-badge.show { opacity:.96; transform:translate(-50%,0) scale(1); }
+    /* HUD, temporary messages and settings share one top-down flow, so none can overlap the others. */
+    .top-ui { position:absolute; top:0; left:0; right:0; z-index:2; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+    .hud { width:100%; padding:18px 20px 0; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:6px 10px; pointer-events:none; }
+    .messages { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; padding:0 10px; }
+    .combo-badge { display:none; max-width:100%; transform:translateY(-4px) scale(.96); padding:6px 12px; border-radius:999px; border:1px solid #58dbff66; background:#05122ad9; color:#d7f4ff; font-size:.68rem; font-weight:900; letter-spacing:.08em; text-transform:uppercase; white-space:nowrap; opacity:0; pointer-events:none; text-shadow:0 0 12px #45dfff66; transition:opacity .16s,transform .16s,background .16s,border-color .16s,color .16s; }
+    .combo-badge.show { display:inline-flex; opacity:.96; transform:translateY(0) scale(1); }
     .combo-badge.hot { background:#3b1d75e6; border-color:#f3b7ffcc; color:#fff; text-shadow:0 0 14px #ce5dff; }
-    .toast { position:absolute; left:50%; top:108px; z-index:2; transform:translate(-50%,-8px); max-width:86%; padding:7px 14px; border-radius:12px; border:1px solid #69e5ff88; background:#071a38f2; color:#f2fbff; font-size:.74rem; font-weight:800; letter-spacing:.05em; text-align:center; white-space:nowrap; opacity:0; pointer-events:none; box-shadow:0 8px 24px #0008; transition:opacity .2s,transform .2s; }
-    .toast.show { opacity:1; transform:translate(-50%,0); }
+    .toast { display:none; max-width:min(100%,520px); transform:translateY(-4px); padding:7px 14px; border-radius:12px; border:1px solid #69e5ff88; background:#071a38f2; color:#f2fbff; font-size:.74rem; font-weight:800; letter-spacing:.05em; text-align:center; white-space:normal; overflow-wrap:anywhere; opacity:0; pointer-events:none; box-shadow:0 8px 24px #0008; transition:opacity .2s,transform .2s; }
+    .toast.show { display:block; opacity:1; transform:translateY(0); }
     .toast.gold { border-color:#ffd76acc; color:#fff2c4; box-shadow:0 0 22px #ffb52e44,0 8px 24px #0008; }
-    .hud { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; pointer-events:none; padding:18px 20px; display:flex; justify-content:space-between; align-items:flex-start; }
     /* No backdrop-filter here: blurring a panel over a constantly animating canvas is very expensive on mobile WebViews. */
-    .stat { background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; }
+    .stat { min-width:0; max-width:100%; background:var(--panel); border:1px solid #58dbff55; border-radius:12px; padding:9px 12px; }
     .stat small { display:block; color:#91b7d9; letter-spacing:.12em; font-size:.61rem; font-weight:800; text-transform:uppercase; }
     .stat strong { display:block; font-size:1.25rem; line-height:1.1; color:#fff; }
-    .progress { width:150px; height:5px; border-radius:99px; background:#18355b; margin-top:6px; overflow:hidden; }
+    .progress { width:min(150px,100%); height:5px; border-radius:99px; background:#18355b; margin-top:6px; overflow:hidden; }
     .progress i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#39edff,#3977ff); box-shadow:0 0 10px #46e6ff; transition:width .2s; }
-    .actions { pointer-events:auto; display:flex; gap:8px; }
-    button { border:1px solid #68dcff77; background:#0b2754cc; color:#eaf8ff; border-radius:11px; min-width:39px; height:39px; padding:0 11px; cursor:pointer; font:700 .78rem/1 inherit; transition:transform .12s,background .12s; touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-    button:hover { background:#124580; } button:active { transform:scale(.93); }
-    .overlay { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; z-index:3; display:grid; place-items:center; padding:24px; background:linear-gradient(#07163255,#020716d9); text-align:center; }
+    .actions { pointer-events:auto; display:flex; gap:8px; margin-left:auto; }
+    button { border:1px solid var(--btn-border); background:var(--btn-bg); color:var(--btn-ink); border-radius:11px; min-width:39px; height:39px; padding:0 11px; cursor:pointer; font:700 .78rem/1 inherit; transition:transform .12s,background .12s,border-color .12s; touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+    button:hover { background:var(--btn-hover); border-color:var(--btn-border-strong); } button:active { transform:scale(.93); background:var(--btn-press); }
+    .game.settings-open .messages, .game.settings-open .touch-hint { display:none; }
+    .game.ui-modal .top-ui, .game.ui-modal .touch-hint { display:none; }
+    .overlay { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; z-index:3; display:flex; align-items:center; justify-content:center; overflow-y:auto; padding:24px; background:linear-gradient(#07163255,#020716d9); text-align:center; }
     .overlay[hidden] { display:none; }
-    .card { width:min(430px,90%); padding:30px 28px; border:1px solid #69e5ff88; border-radius:20px; background:linear-gradient(145deg,#102d61ee,#07152eee); box-shadow:0 0 40px #20bff844; }
+    .card { flex:0 0 auto; width:min(430px,90%); margin:auto; padding:30px 28px; border:1px solid #69e5ff88; border-radius:20px; background:linear-gradient(145deg,#102d61ee,#07152eee); box-shadow:0 0 40px #20bff844; }
     .card h1 { margin:0 0 8px; font-size:clamp(2rem,7vw,3.3rem); letter-spacing:-.06em; text-shadow:0 0 19px #45dfff; }
     .card p { margin:0 0 14px; color:#b6d6ee; line-height:1.55; font-size:.92rem; }
     .mode { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 15px; padding:7px 9px 7px 12px; border:1px solid #4bb9ff44; border-radius:13px; background:#051329aa; text-align:left; }
     .mode-label { font-size:.66rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#9cc8ea; white-space:nowrap; }
     .seg { display:flex; gap:4px; padding:3px; border-radius:10px; background:#030d1f; }
-    .seg button { height:32px; min-width:72px; padding:0 11px; border-radius:8px; border:1px solid transparent; background:transparent; color:#a9cdea; font-size:.72rem; box-shadow:none; }
-    .seg button:hover { background:#123a6b; }
-    .seg button[aria-pressed="true"] { color:#fff; background:linear-gradient(135deg,#1e5dff,#1cbcf4); border-color:#8be9ff66; box-shadow:0 0 12px #2eaeff55; }
-    .seg button[aria-pressed="true"]:hover { background:linear-gradient(135deg,#3271ff,#2ec8fb); }
+    .seg button { height:32px; min-width:72px; padding:0 11px; border-radius:8px; border:1px solid var(--btn-border); background:var(--btn-bg); color:var(--btn-ink); font-size:.72rem; box-shadow:none; }
+    .seg button:hover { background:var(--btn-hover); }
+    .seg button[aria-pressed="true"] { color:var(--btn-ink); background:var(--btn-active); border-color:var(--btn-border-strong); box-shadow:none; }
+    .seg button[aria-pressed="true"]:hover { background:var(--btn-active-hover); }
     .setting + .setting { margin-top:8px; }
-    .touch-hint { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; justify-content:space-between; align-items:flex-end; gap:8px; padding:12px 14px; pointer-events:none; font-size:.66rem; font-weight:700; letter-spacing:.03em; color:#d7f4ff; text-shadow:0 1px 6px #000c; opacity:0; transition:opacity .5s; }
+    .touch-hint { position:absolute; left:0; right:0; bottom:0; z-index:2; display:flex; flex-wrap:wrap; justify-content:center; align-items:flex-end; gap:8px 12px; padding:12px 14px; pointer-events:none; font-size:.66rem; font-weight:700; letter-spacing:.03em; color:#d7f4ff; text-shadow:0 1px 6px #000c; opacity:0; transition:opacity .5s; }
     .touch-hint.show { opacity:.95; }
     .touch-hint span { padding:5px 9px; border-radius:99px; background:#05122ac4; border:1px solid #58dbff40; white-space:nowrap; }
     .touch-hint span:nth-child(2) { border-color:#7fe7ff88; color:#fff; }
@@ -60,20 +64,20 @@
     html[data-controls="buttons"] .touch-hint { display:none; }
     html[data-controls="touch"] .controls { display:none; }
     .overlay-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
-    .primary { background:linear-gradient(135deg,#29daff,#2868ff); border:0; min-width:160px; height:48px; font-size:.9rem; box-shadow:0 0 24px #2eaeff77; }
-    .primary:hover { background:linear-gradient(135deg,#4de5ff,#4c81ff); }
-    .secondary { background:#0b2754cc; border:1px solid #68dcff77; min-width:132px; height:42px; padding:0 16px; font-size:.78rem; box-shadow:none; }
-    .secondary:hover { background:#124580; }
+    .primary { background:var(--btn-strong); border:1px solid var(--btn-border-strong); min-width:160px; height:48px; font-size:.9rem; box-shadow:0 6px 18px rgba(0,0,0,.22); }
+    .primary:hover { background:var(--btn-strong-hover); }
+    .secondary { background:var(--btn-bg); border:1px solid var(--btn-border); min-width:132px; height:42px; padding:0 16px; font-size:.78rem; box-shadow:none; }
+    .secondary:hover { background:var(--btn-hover); }
     .card p.extra { margin:-6px 0 12px; color:#9edcff; font-size:.78rem; line-height:1.4; }
     .card p.extra:empty { display:none; }
-    .settings { position:absolute; z-index:4; top:68px; right:18px; width:215px; padding:15px; border-radius:15px; border:1px solid #5cdfff70; background:#071a38f7; box-shadow:0 15px 40px #0009; }
+    .settings { position:relative; z-index:4; align-self:flex-end; flex:0 0 auto; width:215px; max-width:calc(100% - 20px); margin:0 18px; padding:15px; border-radius:15px; border:1px solid #5cdfff70; background:#071a38f7; box-shadow:0 15px 40px #0009; pointer-events:auto; }
     .settings[hidden] { display:none; }
     .settings b { display:block; margin-bottom:12px; font-size:.78rem; letter-spacing:.12em; color:#aeefff; text-transform:uppercase; }
     .setting { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:.82rem; color:#c7def1; }
     .setting button { height:30px; min-width:57px; font-size:.67rem; }
     .controls { display:flex; justify-content:center; gap:9px; margin-top:13px; }
-    .controls button { width:65px; height:45px; font-size:1.2rem; background:#0b2754; }
-    .controls button:nth-child(2) { width:110px; color:#fff; background:linear-gradient(135deg,#1e5dff,#1cbcf4); }
+    .controls button { width:65px; height:45px; font-size:1.2rem; background:var(--btn-bg); color:var(--btn-ink); }
+    .controls button:nth-child(2) { width:110px; color:var(--btn-ink); background:var(--btn-strong); }
     @media (max-width:600px) { .hint{display:none}.hud{padding:13px}.stat{padding:7px 9px}.progress{width:110px}.actions button{height:35px;min-width:35px}.game{border-radius:17px}.controls{margin-top:10px} }
     /* Compact layout so the title card and controls always fit inside short game frames on phones (portrait and landscape). */
     @media (max-width:600px), (max-height:540px) {
@@ -81,7 +85,8 @@
       .brand { font-size:.78rem; }
       .hint { display:none; }
       .game { border-radius:16px; }
-      .hud { padding:9px 10px; }
+      .top-ui { gap:6px; }
+      .hud { padding:9px 10px 0; }
       .stat { padding:5px 8px; border-radius:9px; }
       .stat small { font-size:.52rem; letter-spacing:.08em; }
       .stat strong { font-size:.95rem; }
@@ -100,13 +105,23 @@
       .primary { min-width:132px; height:38px; font-size:.78rem; }
       .secondary { min-width:108px; height:38px; padding:0 10px; font-size:.7rem; }
       .card p.extra { margin:-4px 0 8px; font-size:clamp(.6rem,2.3vw,.72rem); }
-      .combo-badge { top:48px; font-size:.56rem; padding:4px 9px; }
-      .toast { top:78px; font-size:.62rem; padding:5px 10px; }
-      .settings { top:44px; right:10px; width:190px; padding:11px; }
+      .messages { gap:4px; padding:0 8px; }
+      .combo-badge { font-size:.56rem; padding:4px 9px; }
+      .toast { font-size:.62rem; padding:5px 10px; }
+      .settings { width:min(180px,calc(100% - 20px)); margin:0 10px; padding:7px 9px; border-radius:12px; }
+      .settings b { margin-bottom:4px; font-size:.62rem; }
+      .setting { gap:6px; font-size:.68rem; }
+      .setting + .setting { margin-top:3px; }
+      .setting button { height:24px; min-width:46px; padding:0 7px; font-size:.6rem; }
       .controls { margin-top:8px; gap:8px; }
       .controls button { height:42px; width:64px; }
       .controls button:nth-child(2) { width:108px; }
     }
+    @media (max-width:420px) {
+      .touch-hint { gap:4px 5px; }
+      .touch-hint span { white-space:normal; text-align:center; line-height:1.2; }
+    }
+    @media (max-width:600px) and (orientation:portrait) { .game { aspect-ratio:9/16; } }
     /* Native Android app mode: full-screen adaptive game surface with large touch controls. */
     html.native { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
     html.native, html.native body { width:100%; height:100%; overflow:hidden; background:#03081a; }
@@ -116,9 +131,9 @@
     html.native .game { flex:1 1 auto; min-height:0; width:100%; aspect-ratio:auto !important; border:0; border-radius:0; box-shadow:none; }
     html.native .hud { padding:12px 12px 0; }
     html.native .controls { flex:0 0 auto; margin:0; gap:12px; padding:10px 12px 12px; background:linear-gradient(180deg,#07152e,#02060f); border-top:1px solid #1e4f8a66; }
-    html.native .controls button { width:78px; height:58px; font-size:1.35rem; border-radius:15px; background:#0d2c5c; }
-    html.native .controls button:nth-child(2) { width:140px; color:#fff; background:linear-gradient(135deg,#1e5dff,#1cbcf4); }
-    html.native .controls button:active { background:#1a4c8f; }
+    html.native .controls button { width:78px; height:58px; font-size:1.35rem; border-radius:15px; background:var(--btn-bg); color:var(--btn-ink); }
+    html.native .controls button:nth-child(2) { width:140px; color:var(--btn-ink); background:var(--btn-strong); }
+    html.native .controls button:active { background:var(--btn-press); }
     @media (max-height:520px) {
       html.native .controls button { height:44px; }
       html.native .controls { padding-top:6px; padding-bottom:6px; }
@@ -128,16 +143,20 @@
 <body>
   <main class="shell">
     <div class="topbar"><div class="brand">Glowstep</div><div class="hint">← → / A D to move · Space to jump · P to pause</div></div>
-    <section class="game" aria-label="Glowstep game">
+    <section class="game ui-modal" aria-label="Glowstep game">
       <canvas id="game" width="960" height="540"></canvas>
-      <div class="hud">
-        <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 1000</strong><div class="progress"><i id="bar"></i></div></div>
-        <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Power: Calm</small></div>
-        <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
+      <div class="top-ui">
+        <div class="hud">
+          <div class="stat"><small>Tiles crossed</small><strong><span id="score">0</span> / 1000</strong><div class="progress"><i id="bar"></i></div></div>
+          <div class="stat"><small>Level · points</small><strong><span id="level">1</span> · <span id="points">0</span></strong><small id="energy">Power: Calm</small></div>
+          <div class="actions"><button id="pause" aria-label="Pause game">Ⅱ</button><button id="settingsBtn" aria-label="Settings">⚙</button></div>
+        </div>
+        <div class="messages">
+          <div class="combo-badge" id="comboBadge" aria-hidden="true">Combo ×1</div>
+          <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        </div>
+        <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Effects</span><button id="fxToggle">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
       </div>
-      <div class="combo-badge" id="comboBadge" aria-hidden="true">Combo ×1</div>
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
-      <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Effects</span><button id="fxToggle">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
       <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button><button class="secondary" id="exit" hidden>Exit</button></div></div></div>
       <div class="touch-hint" id="touchHint" aria-hidden="true"><span>Hold or drag left</span><span>Tap or swipe up to jump</span><span>Hold or drag right</span></div>
     </section>
@@ -152,10 +171,10 @@
     const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), extra=document.querySelector('#extra'), start=document.querySelector('#start'), restartBtn=document.querySelector('#restart'), exitBtn=document.querySelector('#exit');
     const comboBadge=document.querySelector('#comboBadge'), toastEl=document.querySelector('#toast');
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound'), fxBtn=document.querySelector('#fxToggle');
-    const shell=document.querySelector('.shell'), root=document.documentElement;
+    const shell=document.querySelector('.shell'), gameEl=document.querySelector('.game'), root=document.documentElement;
     const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint');
     let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicPump=null, musicNext=0, musicStep=0, held={left:false,right:false};
-    let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null;
+    let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null, toastBusy=false; const toastQueue=[];
     let best=0, checkpoint=null, checkpointUsed=false, runSeed=0, runTime=0, combo=0, comboMult=1, lastScoreTime=-99, jumpBuffer=0, coyote=0, ballSquash=0, shake=0, fxEnabled=true, lastEnd='';
     let shield=false, elecChain=0, lastSafe=0, prewarmAt=0;   // star shield charge, Electric chain counter, last tile stood on, sprite prewarm cursor
     let tetherHold=-1;  // anchor index of the Electric group that is holding still (ball standing on one of its Electric tiles, or mid-jump off one); -1 = none
@@ -263,7 +282,7 @@
       SPRING: { APEX_MULT: 1.60 },   // automatic bounce; apex = jumpApex × APEX_MULT (clears the next tile)
       // 4 Wind has no ball effect (no burst): the lime tile itself patrols at the fast sweep range (SPACING.SWEEP_FAST_*).
       ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12, ESCORT_SPAN: 0.13 }, // fuse ALWAYS runs from landing (no pause): stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus. ESCORT_SPAN: the tile after an Electric run is placed within ±(ESCORT_SPAN × W) of the run's first Electric tile and the run + that exit patrol as one rigid group; the group holds still while the ball stands on an Electric member (see linkElectricEscorts), so the exit stays at its validated, jumpable offset while the fuse burns.
-      CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY, falls away, then respawns
+      CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90, RESTORE: 2.0 }, // cracks on landing, breaks after DELAY; restores after RESTORE seconds (or at once once the ball has fallen below it)
       LAVA: { FUSE: 0.34, OUT_TIME: 0.70, REACH_USE: 0.80 },    // jump almost immediately; the fuse time is counted in the generator's reach check
       BUBBLEGUM: { JUMP_APEX_MULT: 0.62, GENTLE_APEX_MULT: 0.80, STICK_VX_MULT: 0.5, GAP_SAFE_USE: 0.88 }, // sticky; next jump is shorter, so the gap after it is capped
       MOON: { JUMP_APEX_MULT: 1.55, GRAVITY_MULT: 0.55 },       // floaty: higher jump, lower gravity until the next landing
@@ -317,7 +336,7 @@
       SHAKE_POWER: 4.6,              // zap / eruption / crumble shake strength
       SHAKE_CHECKPOINT: 2.2,         // checkpoint shake strength
       MAX_PARTICLES: 96,             // pooled landing particles
-      MUSIC_LOOKAHEAD: 2.0,          // seconds of music scheduled ahead of the audio clock
+      MUSIC_LOOKAHEAD: 3.0,          // seconds of music scheduled ahead of the audio clock
       MUSIC_TICK_MS: 150,            // scheduler timer interval; the game loop also pumps it (throttled)
       MUSIC_PUMP_MS: 100             // minimum gap between game-loop scheduler pumps
     };
@@ -350,15 +369,41 @@
     function loadFx(){ try{return localStorage.getItem(TUNE.FX_KEY)!=='off';}catch(e){return true;} }
     function saveFx(v){ try{localStorage.setItem(TUNE.FX_KEY,v?'on':'off');}catch(e){} }
     function nextSeed(){ return ((Math.random()*0xFFFFFFFF)>>>0)||1; }
-    function showToast(text,gold){
-      if(!toastEl)return;
-      toastEl.textContent=text;
-      toastEl.classList.toggle('gold',!!gold);
+    // Messages share one stacked area under the HUD. A toast shows alone for 1.9 s, then the next queued one follows;
+    // while the settings panel or a modal card is open the queue waits instead of drawing underneath them.
+    function messagesAvailable(){ return !!(overlay&&overlay.hidden&&(!settings||settings.hidden)); }
+    function showNextToast(){
+      if(!toastEl||toastBusy||!toastQueue.length||!messagesAvailable())return;
+      const item=toastQueue.shift();
+      toastBusy=true;
+      toastEl.textContent=item.text;
+      toastEl.classList.toggle('gold',!!item.gold);
       toastEl.classList.add('show');
       if(toastTimer)clearTimeout(toastTimer);
-      toastTimer=setTimeout(function(){toastEl.classList.remove('show');toastTimer=null;},1900);
+      toastTimer=setTimeout(function(){
+        toastTimer=null; toastBusy=false;
+        toastEl.classList.remove('show'); toastEl.textContent='';
+        showNextToast();
+      },1900);
     }
-    function hideToast(){ if(toastTimer){clearTimeout(toastTimer);toastTimer=null;} if(toastEl)toastEl.classList.remove('show'); }
+    function showToast(text,gold){ if(!toastEl)return; toastQueue.push({text:text,gold:!!gold}); showNextToast(); }
+    function hideToast(){
+      if(toastTimer){clearTimeout(toastTimer);toastTimer=null;}
+      toastBusy=false; toastQueue.length=0;
+      if(toastEl){toastEl.classList.remove('show');toastEl.textContent='';}
+    }
+    function setSettingsOpen(open){
+      if(!settings)return;
+      settings.hidden=!open;
+      if(gameEl)gameEl.classList.toggle('settings-open',!!open);
+      if(!open)showNextToast();
+    }
+    function setOverlayOpen(open){
+      if(!overlay)return;
+      overlay.hidden=!open;
+      if(gameEl)gameEl.classList.toggle('ui-modal',!!open);
+      if(open)setSettingsOpen(false); else showNextToast();
+    }
 
     /* ---------- powers: fixed tile type, colour blending and helpers ---------- */
     // A tile's `type` (1..10) is fixed at generation and never changes; colour blending is only visual.
@@ -397,11 +442,32 @@
       const key=lv+'|'+bq, bgk=lv+'|'+bgb;
       const tileChanged=key!==worldKey, bgChanged=force||bgk!==worldBgKey||!bgLayer;
       worldLevel=lv; worldBlend=b; worldBlendQ=bq; worldKey=key; worldBgKey=bgk;
+      const bgc=lv<GAME.LEVELS?mixHex(PALETTE[lv].bg,PALETTE[lv+1].bg,bgb):PALETTE[lv].bg;
+      applyButtonColour(bgc);
       if(bgChanged)buildBackground(lv,bgb);
       // Blend step moved: every tile takes its new colour from the same world blend, so drop the baked sprites (cheap —
       // happens at most BLEND_STEPS times per level; sprites rebuild lazily / via the nearby prewarm).
       if(tileChanged&&tiles)for(let i=0;i<tiles.length;i++)tiles[i].sprite=null;
       return { tileChanged, bgChanged };
+    }
+    // Every button is a close lighter/darker shade of the current blended background. The ink (text/icons) is chosen by
+    // contrast against that surface, so yellow and black worlds stay readable too.
+    function applyButtonColour(bg){
+      if(!root||!root.style||!root.style.setProperty)return;
+      const lin=function(v){v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);};
+      const lum=function(h){const c=hexRgb(h);return .2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]);};
+      const cr=function(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+      const lightBg=lum(bg)>=.05, toward=lightBg?'#000000':'#ffffff', away=lightBg?'#ffffff':'#000000';
+      const base=mixHex(bg,toward,.10), hover=mixHex(bg,toward,.16), press=mixHex(base,away,.10);
+      const strong=mixHex(bg,toward,.14), strongHover=mixHex(bg,toward,.20);
+      const active=mixHex(bg,toward,.20), activeHover=mixHex(bg,toward,.26);
+      const ink=cr(base,'#f4fbff')>=cr(base,'#07111f')?'#f4fbff':'#07111f';
+      const s=root.style;
+      s.setProperty('--btn-bg',base); s.setProperty('--btn-hover',hover); s.setProperty('--btn-press',press);
+      s.setProperty('--btn-strong',strong); s.setProperty('--btn-strong-hover',strongHover);
+      s.setProperty('--btn-active',active); s.setProperty('--btn-active-hover',activeHover);
+      s.setProperty('--btn-ink',ink);
+      s.setProperty('--btn-border',mixHex(base,ink,.30)); s.setProperty('--btn-border-strong',mixHex(strong,ink,.55));
     }
 
     // Speed curve: pace grows every level from 1 to TILE_VMAX_LEVEL with a smooth quarter-sine ease-out
@@ -631,7 +697,7 @@
       let prevX=W/2-S.HOME_WIDTH/2, prevY=startY, prevW=S.HOME_WIDTH;
       const mkTile=function(o){
         o.hit=!!o.hit; o.star=!!o.star; o.mix=o.mix||0; o.intro=!!o.intro; o.dx=0; o.dir=o.dir||1;
-        o.fuse=0; o.fuseMax=0; o.pause=false; o.out=0; o.broken=false; o.fallY=0; o.fallV=0; o.sprite=null; o.shakeT=0;
+        o.fuse=0; o.fuseMax=0; o.pause=false; o.out=0; o.broken=false; o.breakT=0; o.fallY=0; o.fallV=0; o.sprite=null; o.shakeT=0;
         // Patrol fields (see linkElectricEscorts): lead = index of the tile whose patrol drives this one (itself unless
         // it is an Electric escort), off = fixed x offset from that leader, msweep = sweep actually used for motion,
         // lo/hi = patrol range of this tile's own x.
@@ -863,8 +929,10 @@
           const skip=Math.ceil((now+.06-musicNext)/STEP);
           musicStep+=skip; musicNext+=skip*STEP;
         }
-        let guard=0;
-        while(musicNext<now+MUSIC_LOOKAHEAD&&guard++<16){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;}
+        // Build at most four steps per tick: voice/pad node creation is spread across timer and frame pumps instead of
+        // landing as one large burst when several beats are due at once (especially the pad-heavy start of a bar).
+        let guard=0, made=0;
+        while(musicNext<now+MUSIC_LOOKAHEAD&&guard++<16&&made<4){scheduleStep(musicStep,musicNext);musicStep++;musicNext+=STEP;made++;}
       };
       musicPump=tick;
       musicTimer=setInterval(tick,MUSIC_TICK_MS); tick();
@@ -990,7 +1058,7 @@
       frameEma=16.7;slowFrames=0;lastQualityAt=performance.now();
       if(fresh){checkpoint=null;checkpointUsed=false;}
       cancelFrame(); lastMusicPump=0;
-      init(initOpts); prewarmTileSprites(); running=true; paused=false; lastEnd=''; overlay.hidden=true; pauseBtn.textContent='Ⅱ'; last=performance.now(); ensureAudio(); startSound(); startMusic(); notifyHost(); clearTouchInput(); showTouchHint(); hideToast(); queueFrame();
+      init(initOpts); prewarmTileSprites(); running=true; paused=false; lastEnd=''; setOverlayOpen(false); pauseBtn.textContent='Ⅱ'; last=performance.now(); ensureAudio(); startSound(); startMusic(); notifyHost(); clearTouchInput(); showTouchHint(); hideToast(); queueFrame();
     }
     function begin(){ launchRun({seed:nextSeed()},true); }
     function resumeCheckpoint(){
@@ -998,7 +1066,7 @@
       launchRun({seed:checkpoint.seed,startIndex:checkpoint.index,points:checkpoint.points,checkpoint:checkpoint,checkpointUsed:true},false);
     }
     function end(win){
-      running=false; lastEnd=win?'win':'lose'; cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); notifyHost(); stopMusic(); overlay.hidden=false;
+      running=false; lastEnd=win?'win':'lose'; cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); notifyHost(); stopMusic(); setOverlayOpen(true);
       if(score>best){best=score;saveBest(best);}
       if(win){
         let bonus=0;
@@ -1028,12 +1096,12 @@
     function togglePause(){
       if(!running)return;paused=!paused;pauseBtn.textContent=paused?'▶':'Ⅱ';clickSound(paused?330:440);notifyHost();
       if(paused){
-        cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic(); overlay.hidden=false;
+        cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic(); setOverlayOpen(true);
         title.textContent='Paused'; message.textContent='Catch your breath. The tiles are waiting.';
         extra.textContent=checkpoint?`Checkpoint saved at tile ${checkpoint.index} (Level ${levelForScore(checkpoint.index)} · ${POWER_NAMES[levelForScore(checkpoint.index)]}).`:`Reach tile ${TUNE.CHECKPOINT_EVERY} to save a checkpoint; finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
         setOverlayButtons('Resume',true,true);
       }else{
-        overlay.hidden=true; last=performance.now(); startMusic(); showTouchHint(); queueFrame();
+        setOverlayOpen(false); last=performance.now(); startMusic(); showTouchHint(); queueFrame();
       }
     }
     // Exit (pause menu): in the Android app this closes the app through the native bridge; in the browser/PWA it leaves
@@ -1044,7 +1112,7 @@
         try{ notifyHost(); window.GlowstepAndroid.exitApp(); return; }catch(_){}
       }
       running=false; paused=false; lastEnd=''; cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic();
-      pauseBtn.textContent='Ⅱ'; notifyHost(); overlay.hidden=false;
+      pauseBtn.textContent='Ⅱ'; notifyHost(); setOverlayOpen(true);
       init({seed:nextSeed()}); prewarmTileSprites(); resetTitleCard(); draw(performance.now()/1000);
     }
     // Console/test hook only (no key binding): __glowstepHost.skipLevel() jumps to the start of the next level.
@@ -1171,8 +1239,9 @@
       p.pause=false;
       const onBall=ball.grounded&&ball.platform===p.index;
       if(pw===6){
-        // Crumble: the tile breaks and falls away, then respawns below (see update()).
-        p.fuse=0; p.broken=true; p.fallV=30; p.fallY=0; p.sprite=null;
+        // Crumble: the tile breaks and falls away; update() restores it after RESTORE seconds, or immediately once the
+        // falling ball is completely below it, so it is always available again for the climb back up.
+        p.fuse=0; p.broken=true; p.breakT=POWERS.CRUMBLE.RESTORE; p.fallV=30; p.fallY=0; p.sprite=null;
         spawnParticles(p.x+p.w*0.3,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
         spawnParticles(p.x+p.w*0.7,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
         crumbleBreakSound(); addShake(TUNE.SHAKE_POWER*0.75);
@@ -1253,8 +1322,11 @@
         if(p.x<=min)p.dir=1;else if(p.x>=max)p.dir=-1;
         p.dx=p.x-before;
       }
-      // Nearby window around the player: only these tiles can have live fuses, short-outs, falling debris or be landed on.
-      const nearA=Math.max(0,score-GAME.ACTIVE_BACK-4), nearB=Math.min(GAME.TILES,score+GAME.ACTIVE_AHEAD+4);
+      // Nearby window around the player (which may be well below `score` during a long fall): live fuses, short-outs,
+      // falling debris and landing checks all use this range, so earlier tiles stay active across level boundaries.
+      const ballIdx=tileIndexAtOrBelowY(ball.y);
+      const nearA=Math.max(0,Math.min(score,ballIdx)-GAME.ACTIVE_BACK-4);
+      const nearB=Math.min(GAME.TILES,Math.max(score,ballIdx)+GAME.ACTIVE_AHEAD+4);
       for(let ti=nearA;ti<=nearB&&ti<tiles.length;ti++){
         const p=tiles[ti];
         if(p.fuse>0){
@@ -1271,9 +1343,18 @@
           if(p.fuse<=0){ p.fuse=0; p.pause=false; onFuseExpire(p); if(!running)return; }
         }
         if(p.out>0){ p.out-=dt; if(p.out<=0){ p.out=0; p.sprite=null; } }
-        if(p.broken){
-          if(p.fallY<420){ p.fallV+=GRAVITY*0.55*dt; p.fallY+=p.fallV*dt; }
-          else { p.broken=false; p.fallV=0; p.fallY=0; p.fuse=0; p.fuseMax=0; p.pause=false; p.sprite=null; }
+      }
+      // Broken Crumble tiles always tick down, even outside the active window. They come back about two seconds after
+      // breaking, or immediately once the ball has passed completely below them. If the ball still overlaps the tile's
+      // vertical space, restoration waits until the ball is clear so a tile never appears on top of it.
+      for(let ti=0;ti<tiles.length;ti++){
+        const p=tiles[ti]; if(!p.broken)continue;
+        if(p.fallY<420){ p.fallV+=GRAVITY*0.55*dt; p.fallY+=p.fallV*dt; }
+        p.breakT=(p.breakT||0)-dt;
+        const below=ball.y-ball.r>p.y+p.h+.5;
+        const clear=below||ball.y+ball.r<p.y-.5;
+        if(clear&&(below||p.breakT<=0)){
+          p.broken=false; p.breakT=0; p.fallV=0; p.fallY=0; p.fuse=0; p.fuseMax=0; p.pause=false; p.sprite=null;
         }
       }
       // Ride along with the tile under the ball.
@@ -1343,11 +1424,15 @@
       if(!ball.grounded)ball.platform=null;
       const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
       const nq=tr[ball.trailHead];nq.x=ball.x;nq.y=ball.y;nq.a=1;ball.trailHead=(ball.trailHead+1)%TRAIL_LEN;
-      // The camera trails gently on climbs and hops so jumps read as height, then snaps to a faster follow once a
-      // falling ball sinks past 70% of the screen, so a dropped ball meets any tile below on-screen before the run ends.
-      const target=Math.min(0,ball.y-H*.58);
-      camera+=(target-camera)*Math.min(1,dt*((ball.y-camera)>H*.70?12:4));
-      if(ball.y-camera>H+34){
+      // Climb gently, but as soon as the ball is falling follow it fast and lead the view downward (by a capped share of
+      // its fall speed), keeping the ball high on screen so the tiles below and the landing spot arrive in time.
+      const falling=!ball.grounded&&ball.vy>0;
+      const fallLead=falling?Math.min(H*.45,Math.max(0,ball.vy)*.20):0;
+      const target=Math.min(0,ball.y-H*.58+fallLead);
+      camera+=(target-camera)*Math.min(1,dt*(falling?28:((ball.y-camera)>H*.70?12:4)));
+      // The home tile (index 0) is the lowest surface. The run ends only once no tile top is below the ball any more;
+      // merely leaving the old screen-bottom threshold while lower tiles exist no longer ends the run.
+      if(ball.y-ball.r>tiles[0].y){
         if(shield)rescueWithShield(); else end(false);
       }
     }
@@ -1390,7 +1475,7 @@
     }
     function buildStaticLayers(){
       buildBackground(worldLevel||1,worldBlendQ);
-      // Ball sprite: royal-blue ball with a white glowing outline and a soft white halo.
+      // Ball sprite: royal-blue ball with a soft blue halo (no white outline or white glow).
       ballSprite=makeLayer(Math.round(BALL_HALF*2*resScale),Math.round(BALL_HALF*2*resScale));
       const bc=ballSprite.getContext('2d'); bc.setTransform(resScale,0,0,resScale,0,0); bc.translate(BALL_HALF,BALL_HALF);
       const r=16;
@@ -1403,8 +1488,6 @@
       const hi=bc.createRadialGradient(-4.5,-5.5,0,-4.5,-5.5,r*.52);
       hi.addColorStop(0,'rgba(255,255,255,.95)'); hi.addColorStop(.6,'rgba(225,238,255,.45)'); hi.addColorStop(1,'rgba(220,235,255,0)');
       bc.fillStyle=hi; bc.beginPath(); bc.arc(-4.5,-5.5,r*.52,0,6.3); bc.fill();
-      bc.save(); bc.shadowColor='#ffffff'; bc.shadowBlur=11; bc.strokeStyle='#ffffff'; bc.lineWidth=2.6; bc.beginPath(); bc.arc(0,0,r-0.8,0,6.3); bc.stroke(); bc.restore();
-
       // Trail glow sprite.
       trailSprite=makeLayer(Math.round(TRAIL_HALF*2*resScale),Math.round(TRAIL_HALF*2*resScale));
       const tc=trailSprite.getContext('2d'); tc.setTransform(resScale,0,0,resScale,0,0); tc.translate(TRAIL_HALF,TRAIL_HALF);
@@ -1420,25 +1503,56 @@
     // Tile sprites are baked per colour variant only; the power symbol is drawn on top of every visible tile so it stays
     // crisp and always shows the tile's fixed power, even while the colours blend into the next level.
     function tileSpriteKey(p){ const v=tileVisual(p); return v.key+'|'+(p.fast?1:0)+'|'+p.w+'|'+p.h; }
-    // Build shadow-blurred tile sprites in idle slices for the tiles near the player only, so new tiles entering the screen
-    // or a tile's first hit never hitch the run and the 1000-tile course never costs more than the nearby window.
+    // Tile rows are ordered bottom-to-top by index (tiles[0] is the lowest/home tile), so the visible index range can be
+    // found by binary search instead of anchoring it to the highest score reached.
+    function firstTileAtOrAboveY(y){
+      let lo=0, hi=tiles.length;
+      while(lo<hi){ const mid=(lo+hi)>>1; if(tiles[mid].y>y)lo=mid+1; else hi=mid; }
+      return lo;
+    }
+    function lastTileAtOrBelowY(y){
+      let lo=0, hi=tiles.length;
+      while(lo<hi){ const mid=(lo+hi)>>1; if(tiles[mid].y+tiles[mid].h>=y)lo=mid+1; else hi=mid; }
+      return lo-1;
+    }
+    function tileIndexAtOrBelowY(y){
+      let lo=0, hi=tiles.length;
+      while(lo<hi){ const mid=(lo+hi)>>1; if(tiles[mid].y>=y)lo=mid+1; else hi=mid; }
+      return clamp(lo-1,0,tiles.length-1);
+    }
+    function visibleTileRange(pad){
+      const p=pad==null?60:pad;
+      const lo=Math.max(0,firstTileAtOrAboveY(camera+H+p)-1);
+      const hi=Math.min(tiles.length-1,lastTileAtOrBelowY(camera-p)+1);
+      return [lo,Math.max(lo,hi)];
+    }
+    // Build shadow-blurred tile sprites in small idle slices for the visible tiles (and a short lead above them), so new
+    // tiles entering the screen or a tile's first hit do not hitch the run. A pending prewarm is reused, never cancelled
+    // and restarted from scratch on every landing; each slice rebuilds its list from the current view and bakes at most two.
     function cancelTilePrewarm(){
       prewarmGen++;
       if(prewarmId!==null&&typeof cancelIdleCallback==='function'){try{cancelIdleCallback(prewarmId);}catch(_){}}
       prewarmId=null;
     }
     function prewarmTileSprites(){
-      cancelTilePrewarm();
       if(typeof requestIdleCallback!=='function'||!tiles)return;
-      const gen=prewarmGen, list=[], seen=new Set(), lo=Math.max(1,score-GAME.ACTIVE_BACK), hi=Math.min(GAME.TILES,score+GAME.ACTIVE_AHEAD+6);
-      const add=function(base,hit){ const q={type:base.type,star:base.star,hit:hit,fast:base.fast,w:base.w,h:base.h}; const k=tileSpriteKey(q); if(seen.has(k))return; seen.add(k); list.push(q); };
-      for(let i=lo;i<=hi&&i<tiles.length;i++){ const p=tiles[i]; if(p.broken)continue; add(p,false); add(p,true); }
-      let idx=0;
+      if(prewarmId!==null)return;
+      const gen=prewarmGen;
       const step=function(deadline){
         prewarmId=null; if(gen!==prewarmGen||!tiles)return;
-        let built=0;
-        while(idx<list.length&&built<6&&(built===0||!deadline||deadline.timeRemaining()>4)){ getTileSprite(list[idx++]); built++; }
-        if(gen===prewarmGen&&idx<list.length)prewarmId=requestIdleCallback(step,{timeout:500});
+        const list=[], seen=new Set(), vr=visibleTileRange(80);
+        const lo=Math.max(1,vr[0]-4), hi=Math.min(GAME.TILES,vr[1]+8);
+        const add=function(base,hit){ const q={type:base.type,star:base.star,hit:hit,fast:base.fast,w:base.w,h:base.h}; const k=tileSpriteKey(q); if(seen.has(k))return; seen.add(k); list.push(q); };
+        for(let i=lo;i<=hi&&i<tiles.length;i++){ const p=tiles[i]; if(p.broken)continue; add(p,false); add(p,true); }
+        let built=0, more=false;
+        for(let i=0;i<list.length;i++){
+          const q=list[i];
+          if(tileSprites.has(tileSpriteKey(q)))continue;
+          if(built>0&&(!deadline||deadline.timeRemaining()<=3)){ more=true; break; }
+          getTileSprite(q); built++;
+          if(built>=2){ if(i+1<list.length)more=true; break; }
+        }
+        if(gen===prewarmGen&&more)prewarmId=requestIdleCallback(step,{timeout:500});
       };
       prewarmId=requestIdleCallback(step,{timeout:500});
     }
@@ -1482,7 +1596,6 @@
       // Shadow tiles and while colours blend from one level to the next.
       g.beginPath(); g.arc(0,0,s*1.3,0,6.3); g.fillStyle='rgba(6,9,20,.68)'; g.fill();
       g.lineWidth=1; g.strokeStyle='rgba(255,255,255,.45)'; g.stroke();
-      g.shadowColor='rgba(0,0,0,.6)'; g.shadowBlur=2.2; g.shadowOffsetY=.7;
       g.fillStyle='#ffffff'; g.strokeStyle='#ffffff';
       if(pw===2){
         g.lineWidth=1.8; g.beginPath();
@@ -1504,7 +1617,7 @@
         g.beginPath(); g.moveTo(0,-s*.76); g.bezierCurveTo(s*.12,-s*.36,s*.56,-s*.2,s*.5,s*.24); g.bezierCurveTo(s*.46,s*.62,s*.18,s*.76,0,s*.76); g.bezierCurveTo(-s*.24,s*.76,-s*.52,s*.6,-s*.5,s*.22); g.bezierCurveTo(-s*.48,-s*.04,-s*.28,-s*.18,-s*.22,-s*.42); g.bezierCurveTo(-s*.04,-s*.3,s*.04,-s*.46,0,-s*.76); g.closePath(); g.fill();
       }else if(pw===8){
         g.beginPath(); g.arc(0,0,s*.42,0,6.3); g.fill();
-        g.shadowBlur=0; g.fillStyle='rgba(255,79,163,.9)'; g.beginPath(); g.arc(s*.1,s*.1,s*.16,0,6.3); g.fill();
+        g.fillStyle='rgba(255,79,163,.9)'; g.beginPath(); g.arc(s*.1,s*.1,s*.16,0,6.3); g.fill();
       }else if(pw===9){
         const r=s*.6, d=s*.27, r2=s*.48, ix=(d*d+r*r-r2*r2)/(2*d), iy=Math.sqrt(Math.max(0,r*r-ix*ix)), a=Math.atan2(iy,ix), b=Math.atan2(iy,ix-d);
         g.beginPath(); g.arc(0,0,r,a,Math.PI*2-a,false); g.arc(d,0,r2,b,Math.PI*2-b,false); g.closePath(); g.fill();
@@ -1521,11 +1634,9 @@
       ctx.setTransform(resScale,0,0,resScale,0,0);
       if(shake>0)ctx.translate(Math.sin(t*91)*shake,Math.cos(t*73)*shake);
       const pulse=.5+.5*Math.sin(t*4);
-      const ballPy=ball.y-camera, gapRef=Math.max(28,gapMin||60);
-      // Only tiles that can be on screen (plus a small margin) are visited: the course has 1000 tiles.
-      const backN=Math.min(tiles.length-1,Math.ceil((H-ballPy)/gapRef)+4);
-      const aheadN=Math.min(GAME.TILES-score,Math.ceil(ballPy/gapRef)+6);
-      const lo=Math.max(0,score-backN), hi=Math.min(tiles.length-1,score+aheadN);
+      // Only tiles that can be on screen (plus a small margin) are visited: the course has 1000 tiles. This follows the
+      // camera, not the highest score, so earlier tiles stay visible while falling through their level boundaries.
+      const range=visibleTileRange(60), lo=range[0], hi=range[1];
       const mx=ball.x, my=ball.y;
       const nearD=jumpApex*POWERS.SHADOW.REVEAL_NEAR, farD=jumpApex*POWERS.SHADOW.REVEAL_FAR;
       for(let ti=lo;ti<=hi;ti++){
@@ -1560,7 +1671,7 @@
         // Power symbol on top of every special tile (colour blending never hides it).
         if(p.star){
           ctx.save(); ctx.translate(p.x+p.w/2+shk,y+p.h/2); ctx.lineJoin='round';
-          ctx.shadowColor='rgba(255,255,255,.9)'; ctx.shadowBlur=5; ctx.fillStyle='#ffc233'; ctx.strokeStyle='rgba(150,86,0,.75)'; ctx.lineWidth=1;
+          ctx.fillStyle='#ffc233'; ctx.strokeStyle='rgba(150,86,0,.75)'; ctx.lineWidth=1;
           ctx.beginPath();
           for(let k=0;k<10;k++){ const rr=k%2?3.1:7.2, a=-Math.PI/2+k*Math.PI/5; if(k)ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr); else ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr); }
           ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
@@ -1574,11 +1685,11 @@
           const k=clamp(p.fuse/p.fuseMax,0,1), fc=pw===5?'#fff27a':pw===6?'#ffb066':'#ff5a3c';
           const bx=p.x+8, bw=p.w-16, by=y+p.h-4.2;
           ctx.save(); ctx.globalAlpha=.35; ctx.fillStyle='#000000'; ctx.fillRect(bx,by,bw,2.6);
-          ctx.globalAlpha=p.pause?.4+.35*Math.sin(t*9):.95; ctx.fillStyle=fc; ctx.shadowColor=fc; ctx.shadowBlur=6; ctx.fillRect(bx,by,bw*k,2.6); ctx.restore();
+          ctx.globalAlpha=p.pause?.4+.35*Math.sin(t*9):.95; ctx.fillStyle=fc; ctx.fillRect(bx,by,bw*k,2.6); ctx.restore();
         }
         if(p.checkpoint||p.goal){
           const cx=p.x+p.w/2, cy=y-11-pulse*2;
-          ctx.save(); ctx.fillStyle=p.goal?'#ffe38a':'#ffd76a'; ctx.globalAlpha=.9; ctx.shadowColor='#ffd76a'; ctx.shadowBlur=8;
+          ctx.save(); ctx.fillStyle=p.goal?'#ffe38a':'#ffd76a'; ctx.globalAlpha=.9;
           ctx.beginPath();
           if(p.goal){ctx.moveTo(cx,cy-5);ctx.lineTo(cx+5,cy);ctx.lineTo(cx,cy+5);ctx.lineTo(cx-5,cy);ctx.closePath();}
           else ctx.arc(cx,cy,3.2,0,6.3);
@@ -1623,7 +1734,11 @@
       // Reserve space for the top bar and (in Buttons mode) the touch buttons so nothing is clipped by mobile browser chrome.
       const reserve=controlsMode==='buttons'?(window.innerHeight<540?104:150):(window.innerHeight<560?72:86);
       const byWidth=Math.min(window.innerWidth*.94,920);
-      const byHeight=Math.max(230,(window.innerHeight-reserve)*16/9);
+      // Narrow portrait browsers get a taller 9:16 field (matching the CSS media query), leaving room for the HUD,
+      // messages, settings panel and title card without them colliding; landscape and desktop keep the 16:9 field.
+      const portrait=window.innerWidth<=600&&window.innerHeight>window.innerWidth;
+      const aspect=portrait?9/16:16/9;
+      const byHeight=Math.max(portrait?140:230,(window.innerHeight-reserve)*aspect);
       if(shell)shell.style.width=Math.round(Math.min(byWidth,byHeight))+'px';
     }
     function layoutWorld(){
@@ -1695,8 +1810,8 @@
       debugRescue(){if(shield)rescueWithShield();return shield;},
       // Drops the ball from just above tile `index` so the next frames land on it (used by the automated power checks).
       debugDrop(index,vx){const p=tiles&&tiles[clamp(Math.round(index),1,GAME.TILES)];if(!p)return null;for(let k=0;k<p.index;k++)tiles[k].hit=true;score=p.index-1;lastSafe=p.index-1;level=levelForScore(p.index);tilePace=tilePaceAt(level);ball.x=p.x+p.w/2;ball.y=p.y-ball.r-3;ball.vx=vx||0;ball.vy=0;ball.grounded=false;ball.platform=null;ball.slideVx=0;ball.burstVx=0;ball.lowGravity=false;camera=Math.min(0,ball.y-H*.58);return {x:p.x,y:p.y,w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star};},
-      // Teleports the ball just below the bottom of the screen in free fall (same condition as falling off the course).
-      debugFall(){ball.grounded=false;ball.platform=null;ball.vy=200;ball.y=camera+H+400;},
+      // Teleports the ball below the lowest tile in free fall (i.e. with no tile left below it, the new fall-off condition).
+      debugFall(){ball.grounded=false;ball.platform=null;ball.vy=200;ball.y=tiles[0].y+ball.r+40;},
       audio(){const a=typeof audio!=='undefined'&&audio?audio:{state:'none'};return {contextState:a.state,musicOn:!!musicTimer,musicBus:!!musicBus,musicStep};},
       tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star,intro:!!p.intro,fast:p.fast,sweep:p.sweep,dir:p.dir,dx:p.dx,lead:p.lead,off:+p.off.toFixed(1),msweep:+p.msweep.toFixed(3),lo:+p.lo.toFixed(1),hi:+p.hi.toFixed(1),checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit,broken:!!p.broken,out:+p.out.toFixed(2),fuse:+p.fuse.toFixed(2),fuseMax:+p.fuseMax.toFixed(2),pause:!!p.pause}));}
     };
@@ -1710,7 +1825,7 @@
     restartBtn.addEventListener('click',()=>{clickSound(520);begin();});
     exitBtn.addEventListener('click',exitGame);
     pauseBtn.addEventListener('click',togglePause);
-    settingsBtn.addEventListener('click',()=>settings.hidden=!settings.hidden);
+    settingsBtn.addEventListener('click',()=>setSettingsOpen(settings.hidden));
     soundBtn.addEventListener('click',()=>{
       sound=!sound;soundBtn.textContent=sound?'On':'Off';
       if(sound){ensureAudio();clickSound(660);if(running&&!paused)startMusic();}
@@ -1878,7 +1993,7 @@
     if(!isNative)fitLayout();
     best=loadBest(); fxEnabled=loadFx(); if(fxBtn)fxBtn.textContent=fxEnabled?'On':'Off';
     layoutWorld();
-    init({seed:nextSeed()}); prewarmTileSprites(); resetTitleCard(); draw(0);
+    init({seed:nextSeed()}); prewarmTileSprites(); resetTitleCard(); setOverlayOpen(true); draw(0);
   })();
     if('serviceWorker' in navigator && !/[?&]native\b/.test(location.search) && !window.GlowstepAndroid) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));
   </script>
