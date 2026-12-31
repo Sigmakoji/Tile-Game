@@ -6,14 +6,14 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.9 (10), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.10 (11), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
-- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.9, code 10) both
-  carry the current web build (1000 tiles / 10 powered colour worlds, strict Electric fuse with tether
-  groups, pause-menu Exit that closes the app through `GlowstepAndroid.exitApp()`, persistent Water slide,
-  fast-patrolling Wind tiles, 35% faster tile movement, spacing config, plus checkpoints, combo and the
-  earlier touch/lag fixes). The APK is signed with the same release key as earlier releases, so it upgrades
-  in place.
+- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.10, code 11) both
+  carry the current web build (1000 tiles / 10 powered colour worlds, green Spring auto-bounce restored,
+  every lime Wind tile fast, strict Electric fuse with tether groups, pause-menu Exit that closes the app
+  through `GlowstepAndroid.exitApp()`, persistent Water slide, 35% faster tile movement, spacing config,
+  plus checkpoints, combo and the earlier touch/lag fixes). The APK is signed with the same release key as
+  earlier releases, so it upgrades in place.
 - Display: immersive full-screen with display-cutout support, safe-area padding for notches and gesture
   bars; requests the display's highest refresh-rate mode at native resolution
 - Controls: the start / pause card offers a **Controls** choice before starting — **Touch** (default) or
@@ -52,8 +52,8 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   Every tile's power is fixed when the course is generated (`type` 1..10); the colour blend over tiles
   80–99 of a world is visual only. The ten powers: 1 Calm (none), 2 Water (persistent slide after
   landing — the slide barely fades, so an idle ball slides off the tile edge and falls; steering against it
-  cancels quickly), 3 Wind (green tile; no ball effect, the tile itself patrols at the fast sweep range and
-  the old automatic bounce is gone), 4 Turbo (forward burst), 5 Electric (fuse always runs in real time from
+  cancels quickly), 3 Spring (green tile; automatic bounce when it can land safely on the next tile or the
+  one after), 4 Wind (lime tile; no ball effect, every tile patrols at the fast sweep range), 5 Electric (fuse always runs in real time from
   landing → short-out and drop; chained quick jumps off earn a growing bonus; each Electric run and the tile
   after it form a tether group that holds still while the ball stands on an Electric tile), 6 Crumble
   (cracks, then breaks away for good), 7 Lava (jump almost immediately or it
@@ -95,7 +95,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.9 -VersionCode 10
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.10 -VersionCode 11
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web
