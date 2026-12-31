@@ -184,6 +184,9 @@
     /* ---------- responsive world + physics scale ---------- */
     let W=960, H=540, resScale=1, cssW=960, cssH=540, lastRes=0, lastW=0, lastH=0;
     let GRAVITY=1600, jumpVel=566, moonJumpVel=900, springVel=900, bubbleJumpVel=560, bubbleGentleJumpVel=640;
+    // Drop view: zoom out while the ball is falling below the tile it left, so far-lower tiles are on screen.
+    const DROP_VIEW_TILES=28, DROP_MIN_ZOOM=.35, DROP_BALL_AT=.25;
+    let viewZoom=1;
     let hAccel=1050, hMax=300, tileBase=192, tileMaxSpeed=480, tilePace=1, gapAvg=73, gapMin=64, gapMax=82, jumpApex=0;
 
     /* =====================================================================
@@ -774,7 +777,7 @@
       for(let ti=0;ti<tiles.length;ti++)if(tiles[ti].index<=startIndex)tiles[ti].hit=true;
       const startTile=tiles[startIndex];
       ball={x:startTile.x+startTile.w/2,y:startTile.y-16,vx:0,vy:0,r:16,grounded:true,trail:trail,trailHead:0,platform:startIndex,slideVx:0,burstVx:0,lowGravity:false};
-      camera=Math.min(0,ball.y-H*.58);
+      viewZoom=1; camera=Math.min(0,ball.y-H*.58);
       worldKey=''; worldBgKey=''; updateWorldColour();   // fresh background + tile colours for this course
       prewarmAt=score;
       updateHud();
@@ -1274,7 +1277,7 @@
       t.out=0; t.fuse=0; t.fuseMax=0; t.pause=false; t.sprite=null;     // a timed tile that just dropped the ball is safe again for the rescue
       ball.x=clamp(t.x+t.w/2,ball.r,W-ball.r); ball.y=t.y-ball.r; ball.vx=0; ball.vy=0; ball.grounded=true; ball.platform=t.index; ball.lowGravity=false; ball.slideVx=0; ball.burstVx=0;
       coyote=TUNE.COYOTE_TIME; jumpBuffer=0; lastSafe=t.index; lastCause=''; elecChain=0; tetherHold=-1;
-      camera=Math.min(0,ball.y-H*.58);
+      viewZoom=1; camera=Math.min(0,ball.y-H*.58);
       addShake(TUNE.SHAKE_POWER);
       spawnParticles(ball.x,ball.y+ball.r,['#ffffff','#d8ecff','#ffe27a'],18,1.3,130);
       spawnPopup(ball.x,ball.y-36,'Shield saved you!','#ffffff');
@@ -1427,9 +1430,16 @@
       // Climb gently, but as soon as the ball is falling follow it fast and lead the view downward (by a capped share of
       // its fall speed), keeping the ball high on screen so the tiles below and the landing spot arrive in time.
       const falling=!ball.grounded&&ball.vy>0;
-      const fallLead=falling?Math.min(H*.45,Math.max(0,ball.vy)*.20):0;
-      const target=Math.min(0,ball.y-H*.58+fallLead);
-      camera+=(target-camera)*Math.min(1,dt*(falling?28:((ball.y-camera)>H*.70?12:4)));
+      const from=tiles[clamp(lastSafe,0,GAME.TILES)];
+      const dropping=falling&&ball.y>from.y+30;
+      const zoomTo=dropping?clamp(H/(gapAvg*DROP_VIEW_TILES),DROP_MIN_ZOOM,1):1;
+      viewZoom+=(zoomTo-viewZoom)*Math.min(1,dt*(dropping?10:3));
+      // Camera dead zone: hold still during jumps, settle once on landing, follow only real drops.
+      let target=camera, rate=5;
+      if(dropping){ target=ball.y-H*DROP_BALL_AT/viewZoom; rate=10; }
+      else if(ball.grounded){ target=ball.y-H*.60; }
+      else if(ball.y-camera<H*.20){ target=ball.y-H*.20; rate=8; }
+      camera+=(Math.min(0,target)-camera)*Math.min(1,dt*rate);
       // The home tile (index 0) is the lowest surface. The run ends only once no tile top is below the ball any more;
       // merely leaving the old screen-bottom threshold while lower tiles exist no longer ends the run.
       if(ball.y-ball.r>tiles[0].y){
@@ -1522,7 +1532,7 @@
     }
     function visibleTileRange(pad){
       const p=pad==null?60:pad;
-      const lo=Math.max(0,firstTileAtOrAboveY(camera+H+p)-1);
+      const lo=Math.max(0,firstTileAtOrAboveY(camera+H/viewZoom+p)-1);
       const hi=Math.min(tiles.length-1,lastTileAtOrBelowY(camera-p)+1);
       return [lo,Math.max(lo,hi)];
     }
@@ -1632,8 +1642,9 @@
       ctx.setTransform(1,0,0,1,0,0);
       if(bgLayer)ctx.drawImage(bgLayer,0,0);
       ctx.setTransform(resScale,0,0,resScale,0,0);
-      if(shake>0)ctx.translate(Math.sin(t*91)*shake,Math.cos(t*73)*shake);
       const pulse=.5+.5*Math.sin(t*4);
+      ctx.translate(W*(1-viewZoom)/2,0); ctx.scale(viewZoom,viewZoom);
+      const viewH=H/viewZoom;
       // Only tiles that can be on screen (plus a small margin) are visited: the course has 1000 tiles. This follows the
       // camera, not the highest score, so earlier tiles stay visible while falling through their level boundaries.
       const range=visibleTileRange(60), lo=range[0], hi=range[1];
@@ -1641,7 +1652,7 @@
       const nearD=jumpApex*POWERS.SHADOW.REVEAL_NEAR, farD=jumpApex*POWERS.SHADOW.REVEAL_FAR;
       for(let ti=lo;ti<=hi;ti++){
         const p=tiles[ti];
-        const y=p.y-camera; if(y<-60||y>H+60)continue;
+        const y=p.y-camera; if(y<-60||y>viewH+60)continue;
         const pw=powerOf(p), v=tileVisual(p);
         const s=p.sprite||(p.sprite=getTileSprite(p));
         if(p.broken){
@@ -1662,7 +1673,7 @@
         let alpha=1;
         if(p.type===10){
           const d=Math.hypot((p.x+p.w/2-mx)*.5,(p.y+p.h/2-my));
-          const k=clamp((farD-d)/(farD-nearD),0,1);
+          const k=Math.max(viewZoom<.9?.6:0,clamp((farD-d)/(farD-nearD),0,1));
           alpha=POWERS.SHADOW.MIN_ALPHA+(1-POWERS.SHADOW.MIN_ALPHA)*k*k*(3-2*k);
         }
         const shk=p.fuse>0?Math.sin(t*(p.pause?22:46)+p.index)*Math.min(1.6,(1-p.fuse/p.fuseMax)*2.2):0;
@@ -1698,7 +1709,7 @@
       }
       for(let i=0;i<particles.length;i++){
         const q=particles[i]; if(!q.on)continue;
-        const py=q.y-camera; if(py<-20||py>H+20)continue;
+        const py=q.y-camera; if(py<-20||py>viewH+20)continue;
         ctx.globalAlpha=Math.max(0,Math.min(1,q.life/q.max))*.9; ctx.fillStyle=q.color;
         ctx.beginPath(); ctx.arc(q.x,py,q.size,0,6.3); ctx.fill();
       }
@@ -1720,7 +1731,7 @@
         ctx.save(); ctx.textAlign='center'; ctx.font='700 15px system-ui, -apple-system, Segoe UI, sans-serif'; ctx.lineJoin='round';
         for(let i=0;i<popups.length;i++){
           const q=popups[i]; if(!q.on)continue;
-          const py=q.y-camera; if(py<-30||py>H+30)continue;
+          const py=q.y-camera; if(py<-30||py>viewH+30)continue;
           ctx.globalAlpha=clamp(q.life/q.max*1.7,0,1); ctx.lineWidth=3.5; ctx.strokeStyle='rgba(0,0,0,.62)'; ctx.strokeText(q.text,q.x,py);
           ctx.fillStyle=q.color; ctx.fillText(q.text,q.x,py);
         }
