@@ -138,7 +138,7 @@
       <div class="combo-badge" id="comboBadge" aria-hidden="true">Combo ×1</div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
       <div class="settings" id="settings" hidden><b>Settings</b><div class="setting"><span>Sound</span><button id="sound">On</button></div><div class="setting"><span>Effects</span><button id="fxToggle">On</button></div><div class="setting"><span>Controls</span><button id="controlsToggle">Touch</button></div></div>
-      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button></div></div></div>
+      <div class="overlay" id="overlay"><div class="card"><h1 id="title">Glowstep</h1><p id="message">Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.</p><p class="extra" id="extra"></p><div class="mode" id="controlMode" role="group" aria-label="Choose controls before starting"><span class="mode-label">Controls</span><div class="seg"><button type="button" data-mode="touch" aria-pressed="true">Touch</button><button type="button" data-mode="buttons" aria-pressed="false">Buttons</button></div></div><div class="overlay-actions"><button class="primary" id="start">Start run</button><button class="secondary" id="restart" hidden>Restart run</button><button class="secondary" id="exit" hidden>Exit</button></div></div></div>
       <div class="touch-hint" id="touchHint" aria-hidden="true"><span>Hold or drag left</span><span>Tap or swipe up to jump</span><span>Hold or drag right</span></div>
     </section>
     <div class="controls" aria-label="Game controls"><button data-key="left" aria-label="Move left">←</button><button data-key="jump" aria-label="Jump">JUMP</button><button data-key="right" aria-label="Move right">→</button></div>
@@ -149,7 +149,7 @@
     // Native Android mode: either the ?native query flag (browser testing) or the GlowstepAndroid bridge injected by the APK.
     const isNative=/[?&]native\b/.test(location.search)||!!window.GlowstepAndroid;
     const scoreEl=document.querySelector('#score'),bar=document.querySelector('#bar'),levelEl=document.querySelector('#level'),pointsEl=document.querySelector('#points'),energyEl=document.querySelector('#energy');
-    const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), extra=document.querySelector('#extra'), start=document.querySelector('#start'), restartBtn=document.querySelector('#restart');
+    const overlay=document.querySelector('#overlay'), title=document.querySelector('#title'), message=document.querySelector('#message'), extra=document.querySelector('#extra'), start=document.querySelector('#start'), restartBtn=document.querySelector('#restart'), exitBtn=document.querySelector('#exit');
     const comboBadge=document.querySelector('#comboBadge'), toastEl=document.querySelector('#toast');
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound'), fxBtn=document.querySelector('#fxToggle');
     const shell=document.querySelector('.shell'), root=document.documentElement;
@@ -158,6 +158,7 @@
     let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null;
     let best=0, checkpoint=null, checkpointUsed=false, runSeed=0, runTime=0, combo=0, comboMult=1, lastScoreTime=-99, jumpBuffer=0, coyote=0, ballSquash=0, shake=0, fxEnabled=true, lastEnd='';
     let shield=false, elecChain=0, lastSafe=0, prewarmAt=0;   // star shield charge, Electric chain counter, last tile stood on, sprite prewarm cursor
+    let tetherHold=-1;  // anchor index of the Electric group that is holding still (ball standing on one of its Electric tiles, or mid-jump off one); -1 = none
     let rafId=0, lastMusicPump=0;
     const touchHeld={left:false,right:false}, activePointers=new Map();
 
@@ -261,7 +262,7 @@
       WATER: { SLIDE_MULT: 0.26, SLIDE_DECAY: 0.84, STEER_CANCEL: 0.0004, MIN_DIR_VX: 24 },
       // 3 Wind has no ball effect (no auto-bounce): the green tile itself patrols at the fast sweep range (SPACING.SWEEP_FAST_*).
       TURBO: { SPEED_MULT: 1.70, DECAY: 0.02, MIN_DIR_VX: 24 }, // burst speed = hMax × SPEED_MULT, decays by DECAY^dt
-      ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12 }, // stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus
+      ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12, ESCORT_SPAN: 0.13 }, // fuse ALWAYS runs from landing (no pause): stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus. ESCORT_SPAN: the tile after an Electric run is placed within ±(ESCORT_SPAN × W) of the run's first Electric tile and the run + that exit patrol as one rigid group; the group holds still while the ball stands on an Electric member (see linkElectricEscorts), so the exit stays at its validated, jumpable offset while the fuse burns.
       CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY and falls away
       LAVA: { FUSE: 0.34, OUT_TIME: 0.70, REACH_USE: 0.80 },    // jump almost immediately; the fuse time is counted in the generator's reach check
       BUBBLEGUM: { JUMP_APEX_MULT: 0.62, GENTLE_APEX_MULT: 0.80, STICK_VX_MULT: 0.5, GAP_SAFE_USE: 0.88 }, // sticky; next jump is shorter, so the gap after it is capped
@@ -269,13 +270,17 @@
       SHADOW: { REVEAL_NEAR: 1.05, REVEAL_FAR: 2.30, MIN_ALPHA: 0.05 }, // concealed Shadow tiles fade in when the ball is within these × jumpApex distances
       REACH_SAFE: 0.92,              // generator reach checks require needed sideways travel ≤ REACH_SAFE × available travel
       DOWNGRADE_ON_FAIL: true,       // if a power tile still fails its reach check, it becomes a safe Calm tile
-      // Runtime fairness gate (tiles patrol, so a landing that is fine in the generated layout can be out of reach at
-      // the moment a fuse runs out):
-      //  - a timed tile's fuse only drains while the ball is standing on it and could actually jump to the next tile
-      //    right now; if the next tile has patrolled out of reach the fuse pauses (slow-blinking bar) and resumes
-      //    with the full remaining time as soon as the jump is possible again.
+      // Runtime fairness gate for Crumble (6) and Lava (7): a landing that is fine in the generated layout can be out
+      // of reach at the moment a fuse runs out, so those two fuses only drain while the ball is standing on the tile
+      // and could actually jump to the next tile right now; if the next tile has patrolled out of reach the fuse
+      // pauses (slow-blinking bar) and resumes with the remaining time as soon as the jump is possible again.
+      // Electric (5) is NEVER paused: its fuse always runs in real time from landing. Fairness comes from the
+      // generator + linkElectricEscorts(): a run of Electric tiles plus the tile after it form a rigid tether group
+      // anchored on the run's first Electric tile, and the group holds still whenever the ball stands on one of its
+      // Electric tiles (and while it jumps off), so the exit always keeps the offset the static reach check
+      // (validateReach) validated.
       // Wind (3) is a normal solid tile, so it needs no gate: the ball simply stands on the fast-moving tile and jumps
-      // off with a normal jump whenever the player (or the fuse gate) likes.
+      // off with a normal jump whenever the player likes.
       FAIR: { LAND_PAD: 26 }  // LAND_PAD: px of margin inside the landing tile's edges the ball's reach must overlap
     };
     // Tile pacing is screen-relative so a tile feels the same on a phone and on a desktop. The pace rises every
@@ -452,9 +457,12 @@
 
     /* ---------- runtime reach checks (keep forced powers fair while tiles patrol) ---------- */
     // Tile x after t seconds of patrolling (the patrol loop of update(), integrated in 1/60 s steps).
+    // Electric groups move rigidly: a follower always sits at its leader's x + its fixed offset.
     function tileXAfter(p,t){
-      const S=SPACING, min=S.EDGE_MARGIN, max=W-p.w-S.EDGE_MARGIN, turn=W*S.TILE_TURN_SPAN;
-      const v=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
+      const S=SPACING;
+      if(p.lead!==p.index)return clamp(tileXAfter(tiles[p.lead],t)+p.off,S.EDGE_MARGIN,W-p.w-S.EDGE_MARGIN);
+      const min=p.lo, max=p.hi, turn=W*S.TILE_TURN_SPAN;
+      const v=Math.min(p.msweep*tileBase*tilePace,tileMaxSpeed);
       let x=p.x, dir=p.dir, rem=t, guard=0;
       while(rem>1e-6&&guard++<200){
         const edge=Math.min(x-min,max-x); let sp=v;
@@ -556,6 +564,47 @@
         check(A,B,v,g,extra);
       }
     }
+    // Electric (5) tether groups. Electric's fuse never pauses (it always burns in real time from landing), so a run of
+    // Electric tiles plus the tile that directly follows the run are tied to the run's first tile (its "anchor"): the
+    // generator places every follower within ESCORT_SPAN of the anchor, validateReach() may still slide one, and each
+    // follower then keeps its validated sideways offset from the anchor while patrolling rigidly with it. A group
+    // therefore glides as one staircase; the anchor's patrol range is trimmed so every member stays inside the screen
+    // margins. Whenever the ball stands on an Electric tile of the group, the whole group holds still (see tetherHold
+    // in update()), so the exit is stationary and stays at its validated, jumpable offset while the fuse runs.
+    // Called at the end of init(), after validateReach() has finalised the x positions.
+    function linkElectricEscorts(){
+      const S=SPACING, T=tiles.length, edge=S.EDGE_MARGIN;
+      for(let j=0;j<T;j++){
+        const p=tiles[j];
+        p.lead=j; p.off=0; p.msweep=p.sweep||0; p.lo=edge; p.hi=W-p.w-edge;
+      }
+      for(let j=1;j<T;j++){
+        const prev=tiles[j-1], p=tiles[j];
+        if(p.home||powerOf(prev)!==5)continue;
+        const a=tiles[prev.lead];
+        p.lead=a.index; p.off=p.x-a.x; p.msweep=a.sweep||0;
+      }
+      // Trim each anchor's patrol range so every follower stays between the screen margins.
+      for(let j=1;j<T;j++){
+        const p=tiles[j]; if(p.lead===j)continue;
+        const a=tiles[p.lead];
+        const lo=edge-p.off, hi=W-p.w-edge-p.off;
+        if(lo>a.lo)a.lo=lo;
+        if(hi<a.hi)a.hi=hi;
+      }
+      for(let j=1;j<T;j++){
+        const p=tiles[j]; if(p.lead===j)continue;
+        const a=tiles[p.lead];
+        // Keep the anchor's current x inside its range (only relevant when debugSetTile parks tiles by hand).
+        if(a.x<a.lo)a.lo=a.x;
+        if(a.x>a.hi)a.hi=a.x;
+      }
+      for(let j=1;j<T;j++){
+        const p=tiles[j]; if(p.lead===j)continue;
+        const a=tiles[p.lead];
+        p.lo=a.lo+p.off; p.hi=a.hi+p.off;
+      }
+    }
 
     /* ---------- game state ---------- */
     function init(opts){
@@ -565,7 +614,7 @@
       const startIndex=clamp(Math.round(opts.startIndex||0),0,GAME.TILES);
       score=startIndex; points=opts.points||0; level=levelForScore(score); tilePace=tilePaceAt(level);
       runTime=0; combo=0; comboMult=1; lastScoreTime=-99; jumpBuffer=0; coyote=0; ballSquash=0; shake=0; lastEnd='';
-      shield=!!opts.shield; elecChain=0; lastSafe=startIndex; lastCause='';
+      shield=!!opts.shield; elecChain=0; lastSafe=startIndex; lastCause=''; tetherHold=-1;
       checkpoint=opts.checkpoint||null; checkpointUsed=!!opts.checkpointUsed;
       for(let pi=0;pi<particles.length;pi++)particles[pi].on=false;
       for(let pi=0;pi<popups.length;pi++)popups[pi].on=false;
@@ -577,13 +626,17 @@
       const mkTile=function(o){
         o.hit=!!o.hit; o.star=!!o.star; o.mix=o.mix||0; o.intro=!!o.intro; o.dx=0; o.dir=o.dir||1;
         o.fuse=0; o.fuseMax=0; o.pause=false; o.out=0; o.broken=false; o.fallY=0; o.fallV=0; o.sprite=null; o.shakeT=0;
+        // Patrol fields (see linkElectricEscorts): lead = index of the tile whose patrol drives this one (itself unless
+        // it is an Electric escort), off = fixed x offset from that leader, msweep = sweep actually used for motion,
+        // lo/hi = patrol range of this tile's own x.
+        o.lead=o.index; o.off=0; o.msweep=o.sweep||0; o.lo=SPACING.EDGE_MARGIN; o.hi=W-o.w-SPACING.EDGE_MARGIN;
         return o;
       };
       tiles.push(mkTile({x:prevX,y:prevY,w:S.HOME_WIDTH,h:S.HOME_HEIGHT,index:0,hit:true,type:1,star:false,mix:0,sweep:0,home:true,checkpoint:false,goal:false}));
       const wf=clamp((W/400)*.6,1,1.5);       // wider tiles on wide screens, phone-sized tiles on phones
       const startOff=Math.min(S.OFFSET_MAX,W*S.OFFSET_SPAN);
       // Vertical gap statistics for this course (top surface to top surface), used to solve the jump physics.
-      let i=1, maxGap=0, gapSum=0, gapCount=0, lastStar=-999; gapMin=Infinity; gapMax=0;
+      let i=1, maxGap=0, gapSum=0, gapCount=0, lastStar=-999, escortAnchor=null; gapMin=Infinity; gapMax=0;
       const noteGap=function(d){ if(d<=0)return; if(d>maxGap)maxGap=d; if(d<gapMin)gapMin=d; if(d>gapMax)gapMax=d; gapSum+=d; gapCount++; };
       while(i<=T){
         const lv=levelForScore(i), st=styleFor(lv);
@@ -624,8 +677,15 @@
         let sweep=(fast||effPw===3)?clamp(rngRange(rng,S.SWEEP_FAST_MIN,S.SWEEP_FAST_MAX)*sweepScale,S.SWEEP_FAST_FLOOR,S.SWEEP_FAST_CAP):clamp(rngRange(rng,S.SWEEP_NORMAL_MIN,S.SWEEP_NORMAL_MAX)*sweepScale,S.SWEEP_NORMAL_FLOOR,S.SWEEP_NORMAL_CAP);
         if(isCheckpoint||isGoal||intro)sweep=Math.min(sweep,S.SWEEP_SOLID_CAP);
         const off=startOff*(st.offset||1)*(intro?P.INTRO_OFFSET_MULT:1);
-        const x=clamp(prevX+rngRange(rng,-off,off),S.EDGE_MARGIN,W-w-S.EDGE_MARGIN);
-        tiles.push(mkTile({x:x,y:y,w:w,h:h,index:i,type:type,star:star,mix:mix,fast:fast,sweep:sweep,dir:rng()<.5?-1:1,home:false,checkpoint:isCheckpoint,goal:isGoal,intro:intro}));
+        // Electric tether: the tile right after an Electric tile is placed within ±(ESCORT_SPAN × W) of that Electric
+        // run's anchor (the same single rngRange call is made either way, so the random stream for later tiles is
+        // unchanged). Followers keep their validated sideways offsets from the anchor and patrol rigidly with it.
+        const offBase=escortAnchor?escortAnchor.x:prevX, offRange=escortAnchor?W*P.ELECTRIC.ESCORT_SPAN:off;
+        const x=clamp(offBase+rngRange(rng,-offRange,offRange),S.EDGE_MARGIN,W-w-S.EDGE_MARGIN);
+        const tile=mkTile({x:x,y:y,w:w,h:h,index:i,type:type,star:star,mix:mix,fast:fast,sweep:sweep,dir:rng()<.5?-1:1,home:false,checkpoint:isCheckpoint,goal:isGoal,intro:intro});
+        tiles.push(tile);
+        // The next tile is an escort when this one is Electric; a chain of Electric tiles shares its first anchor.
+        if(powerOf(tile)===5){ if(!escortAnchor)escortAnchor=tile; } else escortAnchor=null;
         prevX=x; prevY=y; prevW=w; i++;
       }
       // Jump physics from the finished course (80% rule), then the power-fairness passes.
@@ -637,6 +697,7 @@
       for(let j=1;j<tiles.length;j++)noteGap(tiles[j-1].y-tiles[j].y);
       applyCoursePhysics(maxGap,gapSum,gapCount);
       validateReach();
+      linkElectricEscorts();
       // Tiles at or below a resumed checkpoint are already crossed.
       for(let ti=0;ti<tiles.length;ti++)if(tiles[ti].index<=startIndex)tiles[ti].hit=true;
       const startTile=tiles[startIndex];
@@ -887,7 +948,7 @@
     function updatePopups(dt){
       for(let i=0;i<popups.length;i++){ const q=popups[i]; if(!q.on)continue; q.life-=dt; if(q.life<=0){q.on=false;continue;} q.y-=36*dt; }
     }
-    function setOverlayButtons(primaryLabel,restartVisible){ start.textContent=primaryLabel; restartBtn.hidden=!restartVisible; }
+    function setOverlayButtons(primaryLabel,restartVisible,exitVisible){ start.textContent=primaryLabel; restartBtn.hidden=!restartVisible; exitBtn.hidden=!exitVisible; }
     const TITLE_MESSAGE='Keep your pulse on the path. Cross 1000 glowing tiles through 10 powered worlds — every colour has its own trick, so watch the symbols.';
     function resetTitleCard(){
       title.textContent='Glowstep';
@@ -964,10 +1025,21 @@
         cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic(); overlay.hidden=false;
         title.textContent='Paused'; message.textContent='Catch your breath. The tiles are waiting.';
         extra.textContent=checkpoint?`Checkpoint saved at tile ${checkpoint.index} (Level ${levelForScore(checkpoint.index)} · ${POWER_NAMES[levelForScore(checkpoint.index)]}).`:`Reach tile ${TUNE.CHECKPOINT_EVERY} to save a checkpoint; finish without one for +${TUNE.NO_CHECKPOINT_BONUS} points.`;
-        setOverlayButtons('Resume',true);
+        setOverlayButtons('Resume',true,true);
       }else{
         overlay.hidden=true; last=performance.now(); startMusic(); showTouchHint(); queueFrame();
       }
+    }
+    // Exit (pause menu): in the Android app this closes the app through the native bridge; in the browser/PWA it leaves
+    // the run and returns to the title card. The abandoned run is not recorded as a loss; best score and settings stay.
+    function exitGame(){
+      clickSound(330);
+      if(isNative&&window.GlowstepAndroid&&typeof window.GlowstepAndroid.exitApp==='function'){
+        try{ notifyHost(); window.GlowstepAndroid.exitApp(); return; }catch(_){}
+      }
+      running=false; paused=false; lastEnd=''; cancelFrame(); clearTouchInput(); hideTouchHint(); hideToast(); stopMusic();
+      pauseBtn.textContent='Ⅱ'; notifyHost(); overlay.hidden=false;
+      init({seed:nextSeed()}); prewarmTileSprites(); resetTitleCard(); draw(performance.now()/1000);
     }
     // Console/test hook only (no key binding): __glowstepHost.skipLevel() jumps to the start of the next level.
     function skipLevel(){
@@ -1121,7 +1193,7 @@
       if(!t)t=tiles[0];
       t.out=0; t.fuse=0; t.fuseMax=0; t.pause=false; t.sprite=null;     // a timed tile that just dropped the ball is safe again for the rescue
       ball.x=clamp(t.x+t.w/2,ball.r,W-ball.r); ball.y=t.y-ball.r; ball.vx=0; ball.vy=0; ball.grounded=true; ball.platform=t.index; ball.lowGravity=false; ball.slideVx=0; ball.burstVx=0;
-      coyote=TUNE.COYOTE_TIME; jumpBuffer=0; lastSafe=t.index; lastCause=''; elecChain=0;
+      coyote=TUNE.COYOTE_TIME; jumpBuffer=0; lastSafe=t.index; lastCause=''; elecChain=0; tetherHold=-1;
       camera=Math.min(0,ball.y-H*.58);
       addShake(TUNE.SHAKE_POWER);
       spawnParticles(ball.x,ball.y+ball.r,['#ffffff','#d8ecff','#ffe27a'],18,1.3,130);
@@ -1142,14 +1214,20 @@
       // Tile pace follows the level curve and eases toward it, so every level speeds up without snapping.
       tilePace+=(tilePaceAt(level)-tilePace)*Math.min(1,dt*2.5);
       const turnZone=W*SPACING.TILE_TURN_SPAN;
-      // Tiles patrol from one edge of the course to the other. They ease into a soft turnaround near the walls and
+      // Tiles patrol from one edge of their range to the other. They ease into a soft turnaround near the walls and
       // reflect any leftover travel in the same frame, so motion glides instead of snapping. (Integrating all 1000 tiles
       // is a few float operations each; only the nearby window is ever drawn, prewarmed or given power updates below.)
+      // Electric groups (linkElectricEscorts): the anchor tile drives the patrol of its followers, which simply copy its
+      // x shifted by their fixed offset. While tetherHold names the anchor (the ball is on one of its Electric tiles or
+      // is mid-jump off one), the whole group holds still so the exit tile stays exactly where validateReach put it.
       for(let ti=0;ti<tiles.length;ti++){
         const p=tiles[ti];
         if(p.home){p.dx=0;continue;}
-        const before=p.x, min=SPACING.EDGE_MARGIN, max=W-p.w-SPACING.EDGE_MARGIN;
-        let speed=Math.min(p.sweep*tileBase*tilePace,tileMaxSpeed);
+        if(p.lead!==ti){const L=tiles[p.lead]; p.x=L.x+p.off; p.dx=L.dx; continue;}
+        const before=p.x;
+        if(tetherHold===p.index){p.dx=0;continue;}
+        const min=p.lo, max=p.hi;
+        let speed=Math.min(p.msweep*tileBase*tilePace,tileMaxSpeed);
         // Ease by distance to the nearest wall so a tile slows into the wall, reverses gently and
         // accelerates away from it again instead of snapping between speeds.
         const edgeDist=Math.min(p.x-min,max-p.x);
@@ -1169,10 +1247,13 @@
       for(let ti=nearA;ti<=nearB&&ti<tiles.length;ti++){
         const p=tiles[ti];
         if(p.fuse>0){
-          // Fairness gate: while the ball is standing on the tile the fuse only drains when the next tile can
-          // actually be reached by a normal jump right now. If the next tile has patrolled out of reach the fuse
+          // Electric (5): the fuse ALWAYS runs in real time from the moment the ball lands, so staying on the tile
+          // longer than POWERS.ELECTRIC.FUSE really does short it out and drop the ball, and jumping off before then
+          // earns the chain bonus. (It must not depend on where the next tile has patrolled to.)
+          // Fairness gate for the other timed tiles (Crumble 6, Lava 7): while the ball is standing on the tile the
+          // fuse only drains when the next tile can actually be reached by a normal jump right now; otherwise it
           // pauses (slow-blinking bar) and resumes with its remaining time once the jump is possible again.
-          const waiting=ball.grounded&&ball.platform===p.index&&p.index>0&&!canLeaveTo(p);
+          const waiting=powerOf(p)!==5&&ball.grounded&&ball.platform===p.index&&p.index>0&&!canLeaveTo(p);
           p.pause=waiting;
           if(!waiting)p.fuse-=dt;
           p.shakeT+=dt;
@@ -1233,6 +1314,9 @@
           blueLandSound(p.index);
           if(pwLanded===9)purpleLandSound(); else powerLandSound(pwLanded);
           applyLandingPower(p,firstHit);
+          // Landing on an Electric tile holds its tether group still while the fuse burns (and through the jump off it);
+          // landing anywhere else releases the group. (tetherHold is only changed here, on rescue and on init.)
+          tetherHold=pwLanded===5?p.lead:-1;
           spawnLandingBurst(p,firstHit?1:0.5);
           if(firstHit){ ballSquash=1; addShake(p.checkpoint?TUNE.SHAKE_CHECKPOINT:TUNE.SHAKE_LAND); }
           if(toastText)showToast(toastText,newCheckpoint);
@@ -1587,17 +1671,21 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
+      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,tetherHold,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
       skipLevel,
       // Test hooks (used by the automated power checks; harmless in play).
-      debugSetTile(index,patch){const p=tiles&&tiles[index];if(!p)return null;Object.assign(p,patch);p.sprite=null;return true;},
+      debugSetTile(index,patch){const p=tiles&&tiles[index];if(!p)return null;Object.assign(p,patch);p.sprite=null;
+        // Parking a tile by hand (x or sweep patched, as the automated checks do) detaches it from any Electric tether
+        // group so it stays exactly where it was put; its own followers (if any) keep riding it at their fixed offsets.
+        if('x' in patch||'sweep' in patch){ p.lead=p.index; p.off=0; p.msweep=p.sweep||0; p.lo=SPACING.EDGE_MARGIN; p.hi=W-p.w-SPACING.EDGE_MARGIN; p.x=clamp(p.x,p.lo,p.hi); }
+        return true;},
       debugRescue(){if(shield)rescueWithShield();return shield;},
       // Drops the ball from just above tile `index` so the next frames land on it (used by the automated power checks).
       debugDrop(index,vx){const p=tiles&&tiles[clamp(Math.round(index),1,GAME.TILES)];if(!p)return null;for(let k=0;k<p.index;k++)tiles[k].hit=true;score=p.index-1;lastSafe=p.index-1;level=levelForScore(p.index);tilePace=tilePaceAt(level);ball.x=p.x+p.w/2;ball.y=p.y-ball.r-3;ball.vx=vx||0;ball.vy=0;ball.grounded=false;ball.platform=null;ball.slideVx=0;ball.burstVx=0;ball.lowGravity=false;camera=Math.min(0,ball.y-H*.58);return {x:p.x,y:p.y,w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star};},
       // Teleports the ball just below the bottom of the screen in free fall (same condition as falling off the course).
       debugFall(){ball.grounded=false;ball.platform=null;ball.vy=200;ball.y=camera+H+400;},
       audio(){const a=typeof audio!=='undefined'&&audio?audio:{state:'none'};return {contextState:a.state,musicOn:!!musicTimer,musicBus:!!musicBus,musicStep};},
-      tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star,intro:!!p.intro,fast:p.fast,sweep:p.sweep,dir:p.dir,dx:p.dx,checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit,broken:!!p.broken,out:+p.out.toFixed(2),fuse:+p.fuse.toFixed(2),fuseMax:+p.fuseMax.toFixed(2),pause:!!p.pause}));}
+      tiles(){return (tiles||[]).map(p=>({i:p.index,x:+p.x.toFixed(1),y:+p.y.toFixed(1),w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star,intro:!!p.intro,fast:p.fast,sweep:p.sweep,dir:p.dir,dx:p.dx,lead:p.lead,off:+p.off.toFixed(1),msweep:+p.msweep.toFixed(3),lo:+p.lo.toFixed(1),hi:+p.hi.toFixed(1),checkpoint:!!p.checkpoint,goal:!!p.goal,hit:!!p.hit,broken:!!p.broken,out:+p.out.toFixed(2),fuse:+p.fuse.toFixed(2),fuseMax:+p.fuseMax.toFixed(2),pause:!!p.pause}));}
     };
 
     /* ---------- input ---------- */
@@ -1607,6 +1695,7 @@
       else begin();
     });
     restartBtn.addEventListener('click',()=>{clickSound(520);begin();});
+    exitBtn.addEventListener('click',exitGame);
     pauseBtn.addEventListener('click',togglePause);
     settingsBtn.addEventListener('click',()=>settings.hidden=!settings.hidden);
     soundBtn.addEventListener('click',()=>{

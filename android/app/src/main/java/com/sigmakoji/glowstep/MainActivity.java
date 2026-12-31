@@ -286,6 +286,20 @@ public class MainActivity extends Activity {
             playing = value;
             Log.i("Glowstep", "playing=" + value);
         }
+
+        /** Called by the game's Exit button on the pause menu; finish() must run on the UI thread. */
+        @JavascriptInterface
+        public void exitApp() {
+            playing = false;
+            if (web != null) {
+                web.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        finish();
+                    }
+                });
+            }
+        }
     }
 
     @Override
