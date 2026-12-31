@@ -1,8 +1,8 @@
 param(
     [string]$ToolsDir = "$env:LOCALAPPDATA\Temp\opencode\android-tools",
     [string]$OutApk = "",
-    [string]$VersionName = "1.0.10",
-    [int]$VersionCode = 11
+    [string]$VersionName = "1.0.11",
+    [int]$VersionCode = 12
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

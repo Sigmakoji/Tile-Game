@@ -263,7 +263,7 @@
       SPRING: { APEX_MULT: 1.60 },   // automatic bounce; apex = jumpApex × APEX_MULT (clears the next tile)
       // 4 Wind has no ball effect (no burst): the lime tile itself patrols at the fast sweep range (SPACING.SWEEP_FAST_*).
       ELECTRIC: { FUSE: 0.95, OUT_TIME: 0.65, CHAIN_BONUS: 15, CHAIN_MAX: 12, ESCORT_SPAN: 0.13 }, // fuse ALWAYS runs from landing (no pause): stay past FUSE and the tile shorts out and drops you; jumping off in time builds a chain bonus. ESCORT_SPAN: the tile after an Electric run is placed within ±(ESCORT_SPAN × W) of the run's first Electric tile and the run + that exit patrol as one rigid group; the group holds still while the ball stands on an Electric member (see linkElectricEscorts), so the exit stays at its validated, jumpable offset while the fuse burns.
-      CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY and falls away
+      CRUMBLE: { DELAY: 0.75, FALL_SPEED: 260, FADE: 90 },      // cracks on landing, breaks after DELAY, falls away, then respawns
       LAVA: { FUSE: 0.34, OUT_TIME: 0.70, REACH_USE: 0.80 },    // jump almost immediately; the fuse time is counted in the generator's reach check
       BUBBLEGUM: { JUMP_APEX_MULT: 0.62, GENTLE_APEX_MULT: 0.80, STICK_VX_MULT: 0.5, GAP_SAFE_USE: 0.88 }, // sticky; next jump is shorter, so the gap after it is capped
       MOON: { JUMP_APEX_MULT: 1.55, GRAVITY_MULT: 0.55 },       // floaty: higher jump, lower gravity until the next landing
@@ -1171,7 +1171,7 @@
       p.pause=false;
       const onBall=ball.grounded&&ball.platform===p.index;
       if(pw===6){
-        // Crumble: the tile breaks and falls away for good.
+        // Crumble: the tile breaks and falls away, then respawns below (see update()).
         p.fuse=0; p.broken=true; p.fallV=30; p.fallY=0; p.sprite=null;
         spawnParticles(p.x+p.w*0.3,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
         spawnParticles(p.x+p.w*0.7,p.y+6,['#ffb066','#FF922B','#6b3410'],5,.6,70);
@@ -1271,7 +1271,10 @@
           if(p.fuse<=0){ p.fuse=0; p.pause=false; onFuseExpire(p); if(!running)return; }
         }
         if(p.out>0){ p.out-=dt; if(p.out<=0){ p.out=0; p.sprite=null; } }
-        if(p.broken&&p.fallY<420){ p.fallV+=GRAVITY*0.55*dt; p.fallY+=p.fallV*dt; }
+        if(p.broken){
+          if(p.fallY<420){ p.fallV+=GRAVITY*0.55*dt; p.fallY+=p.fallV*dt; }
+          else { p.broken=false; p.fallV=0; p.fallY=0; p.fuse=0; p.fuseMax=0; p.pause=false; p.sprite=null; }
+        }
       }
       // Ride along with the tile under the ball.
       if(ball.grounded&&ball.platform!==null&&tiles[ball.platform])ball.x+=tiles[ball.platform].dx;
