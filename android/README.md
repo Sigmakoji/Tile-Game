@@ -6,10 +6,10 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.13 (14), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.14 (15), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
-- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.13, code 14) both
-  carry the current web build (zoomed drop view with a calm camera dead zone, 1000 tiles / 10 powered colour worlds, green Spring auto-bounce restored,
+- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.14, code 15) both
+  carry the current web build (steady zoom-free dynamic follow camera with lower tiles rendered during falls, 1000 tiles / 10 powered colour worlds, green Spring auto-bounce restored,
   every lime Wind tile fast, Crumble tiles respawning after they break, strict Electric fuse with tether groups, pause-menu Exit that closes the app
   through `GlowstepAndroid.exitApp()`, persistent Water slide, 35% faster tile movement, spacing config,
   plus checkpoints, combo and the earlier touch/lag fixes). The APK is signed with the same release key as
@@ -95,7 +95,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.13 -VersionCode 14
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.14 -VersionCode 15
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web
