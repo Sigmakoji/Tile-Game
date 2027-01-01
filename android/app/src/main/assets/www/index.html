@@ -173,7 +173,7 @@
     const pauseBtn=document.querySelector('#pause'), settings=document.querySelector('#settings'), settingsBtn=document.querySelector('#settingsBtn'), soundBtn=document.querySelector('#sound'), fxBtn=document.querySelector('#fxToggle');
     const shell=document.querySelector('.shell'), gameEl=document.querySelector('.game'), root=document.documentElement;
     const modeButtons=[...document.querySelectorAll('[data-mode]')], controlsToggle=document.querySelector('#controlsToggle'), touchHint=document.querySelector('#touchHint');
-    let tiles, ball, camera, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicPump=null, musicNext=0, musicStep=0, held={left:false,right:false};
+    let tiles, ball, camera, camVel=0, camGuard=-Infinity, camGuardUsed=false, camBrake=0, score, points, level, running=false, paused=false, last=0, sound=true, audio, master, musicBus=null, sfxBus, sfxEcho, musicEcho=null, musicKill=null, musicTimer=null, musicPump=null, musicNext=0, musicStep=0, held={left:false,right:false};
     let controlsMode='touch', hintTimer=null, canvasRect=null, toastTimer=null, toastBusy=false; const toastQueue=[];
     let best=0, checkpoint=null, checkpointUsed=false, runSeed=0, runTime=0, combo=0, comboMult=1, lastScoreTime=-99, jumpBuffer=0, coyote=0, ballSquash=0, shake=0, fxEnabled=true, lastEnd='';
     let shield=false, elecChain=0, lastSafe=0, prewarmAt=0;   // star shield charge, Electric chain counter, last tile stood on, sprite prewarm cursor
@@ -340,6 +340,12 @@
       MUSIC_TICK_MS: 150,            // scheduler timer interval; the game loop also pumps it (throttled)
       MUSIC_PUMP_MS: 100             // minimum gap between game-loop scheduler pumps
     };
+    // Camera: one critically damped vertical spring drives the view (no zoom). BASE is the screen line the tile the ball
+    // last stood on settles to. FOLLOW is the spring rate for the calm drift after a landing and the hold during normal
+    // jumps, GUARD_MARGIN/W the top margin and lift rate for power jumps whose predicted apex would exit the top of the
+    // screen, DROP_W the rate used to track a real fall once the ball reaches the BASE line, and BRAKE_* stop the camera
+    // from sailing past its target when a tracked fall ends in a landing (it brakes to a halt within BRAKE_STOP px).
+    const CAM = { BASE: .62, FOLLOW: 8, GUARD_MARGIN: .07, GUARD_W: 12, DROP_W: 28, BRAKE_STOP: 2, BRAKE_MAX: 80 };
     // Each level is data: tile width multiplier, fast-tile odds, sweep/pacing multiplier, sideways offset multiplier and gap jitter
     // spread. The level is named after its power (PALETTE). Width/sweep ease in over the first levels; levels 7-10 each shape
     // the layout around their power (narrow lava lanes, wide bubblegum catches, calmer moon and shadow hops).
@@ -774,7 +780,7 @@
       for(let ti=0;ti<tiles.length;ti++)if(tiles[ti].index<=startIndex)tiles[ti].hit=true;
       const startTile=tiles[startIndex];
       ball={x:startTile.x+startTile.w/2,y:startTile.y-16,vx:0,vy:0,r:16,grounded:true,trail:trail,trailHead:0,platform:startIndex,slideVx:0,burstVx:0,lowGravity:false};
-      camera=Math.min(0,ball.y-H*.58);
+      camera=Math.min(0,ball.y-H*CAM.BASE); camVel=0; camGuard=-Infinity; camGuardUsed=false; camBrake=0;
       worldKey=''; worldBgKey=''; updateWorldColour();   // fresh background + tile colours for this course
       prewarmAt=score;
       updateHud();
@@ -1274,7 +1280,7 @@
       t.out=0; t.fuse=0; t.fuseMax=0; t.pause=false; t.sprite=null;     // a timed tile that just dropped the ball is safe again for the rescue
       ball.x=clamp(t.x+t.w/2,ball.r,W-ball.r); ball.y=t.y-ball.r; ball.vx=0; ball.vy=0; ball.grounded=true; ball.platform=t.index; ball.lowGravity=false; ball.slideVx=0; ball.burstVx=0;
       coyote=TUNE.COYOTE_TIME; jumpBuffer=0; lastSafe=t.index; lastCause=''; elecChain=0; tetherHold=-1;
-      camera=Math.min(0,ball.y-H*.58);
+      camera=Math.min(0,ball.y-H*CAM.BASE); camVel=0; camGuard=-Infinity; camGuardUsed=false; camBrake=0;
       addShake(TUNE.SHAKE_POWER);
       spawnParticles(ball.x,ball.y+ball.r,['#ffffff','#d8ecff','#ffe27a'],18,1.3,130);
       spawnPopup(ball.x,ball.y-36,'Shield saved you!','#ffffff');
@@ -1424,21 +1430,64 @@
       if(!ball.grounded)ball.platform=null;
       const tr=ball.trail;for(let i=0;i<TRAIL_LEN;i++){const q=tr[i];if(q.a>0)q.a-=dt*3;}
       const nq=tr[ball.trailHead];nq.x=ball.x;nq.y=ball.y;nq.a=1;ball.trailHead=(ball.trailHead+1)%TRAIL_LEN;
-      // The view is a steady frame: jumps and landings inside the play band never move it, and there is no zoom.
-      // It only scrolls once after the ball lands near the top edge, and follows real drops below the last safe
-      // tile so the tiles underneath (and the landing tile) arrive on screen with the ball.
-      const falling=!ball.grounded&&ball.vy>0;
-      const from=tiles[clamp(lastSafe,0,GAME.TILES)];
-      const dropping=falling&&ball.y>from.y+30;
-      const ballY=ball.y-camera;
-      if(dropping){
-        if(ballY>H*.62){ const target=Math.min(0,ball.y-H*.62); camera+=(target-camera)*Math.min(1,dt*22); }
-      }else if(ball.grounded&&ballY<H*.24){
-        const target=Math.min(0,ball.y-H*.48); camera+=(target-camera)*Math.min(1,dt*4.5);
-      }else if(ballY<H*.10){
-        // Only the tall power jumps can reach this high: keep the ball on screen, then re-centre on landing.
-        const target=Math.min(0,ball.y-H*.10); camera+=(target-camera)*Math.min(1,dt*18);
+      // Camera: a critically damped spring toward a target that is either fixed or moving with the ball. Nothing in a
+      // normal jump moves the view, so the play field reads as a static frame; it stays dynamic where it has to be:
+      //  - Grounded: the view eases so the tile the ball last stood on sits on the BASE line (62% down the screen).
+      //  - Normal airborne: the target is the view's current position, so the spring holds it perfectly still.
+      //  - Tall power jumps (predicted apex above the top margin): one smooth guarded lift to keep the apex on screen,
+      //    then a glide that follows the ball back down at the BASE line once it drops past it (never up again).
+      //  - Real falls below the last safe tile: once the ball reaches the BASE line the view tracks it down at that
+      //    line, so the tiles underneath and the tile it lands on arrive on screen with the ball.
+      const baseLine=H*CAM.BASE;
+      const fromTop=tiles[clamp(lastSafe,0,GAME.TILES)].y;
+      const anchorY=Math.min(0,fromTop-ball.r-baseLine);   // rest position: tile last stood on sits on the BASE line
+      let camTarget=anchorY, camVTarget=0, camRate=CAM.FOLLOW;
+      const followY=ball.y-baseLine;
+      if(ball.grounded){
+        camGuard=-Infinity; camGuardUsed=false;
+      }else{
+        if(ball.vy<0){
+          // Apex of the current ballistic flight (moon gravity is lower). Constant for the whole flight, so the guard
+          // target never moves while the camera lifts toward it.
+          const gEff=GRAVITY*(ball.lowGravity?POWERS.MOON.GRAVITY_MULT:1);
+          const apex=ball.y-ball.vy*ball.vy/(2*gEff), guardY=apex-H*CAM.GUARD_MARGIN;
+          if(guardY<anchorY){ camGuard=guardY; camGuardUsed=true; }
+        }
+        if(camGuardUsed){
+          if(ball.vy<0){ camTarget=Math.min(0,camGuard); camRate=CAM.GUARD_W; }
+          else if(followY>camGuard){
+            camTarget=Math.min(0,followY);
+            if(camera-camTarget>0){ camVTarget=0; camRate=CAM.FOLLOW; }
+            else{ camVTarget=followY<0?ball.vy:0; camRate=CAM.DROP_W; }
+          }else{ camTarget=Math.min(0,camGuard); camRate=CAM.GUARD_W; }
+        }else if(ball.vy>=0&&followY>anchorY){
+          // Falling below the rest position of the last safe tile. If the ball is still above the BASE line on screen
+          // (the camera lagging behind after a landing) it first falls into line under the gentle spring; once it is
+          // there (or past it) the view locks onto it and moves with the ball's own velocity.
+          camTarget=Math.min(0,followY);
+          if(camera-camTarget>0){ camVTarget=0; camRate=CAM.FOLLOW; }
+          else{ camVTarget=followY<0?ball.vy:0; camRate=CAM.DROP_W; }
+        }else{
+          camTarget=Math.min(anchorY,camera);   // hold: a normal jump never pushes the view down into the course
+        }
       }
+      // Exact integration of the critically damped spring x'' + 2w x' + w^2 x = 0 for a target moving at camVTarget.
+      // Brake latch: if a landing catches the camera moving away from its new anchor (it was tracking a fall), keep a
+      // stiffer rate until it has settled so it stops in a couple of pixels instead of cruising past.
+      const camE0=camera-camTarget, camEV0=camVel-camVTarget;
+      let camSpring=camRate;
+      if(ball.grounded){
+        if(camBrake>0){
+          if(Math.abs(camE0)<.75&&Math.abs(camVel)<8)camBrake=0;
+          else if(camBrake>camSpring)camSpring=camBrake;
+        }else if(camE0*camEV0>0&&Math.abs(camEV0)>40){
+          camBrake=Math.min(CAM.BRAKE_MAX,Math.max(camSpring,Math.abs(camEV0)/(Math.E*CAM.BRAKE_STOP)));
+          if(camBrake>camSpring)camSpring=camBrake;
+        }
+      }else camBrake=0;
+      const camEx=Math.exp(-camSpring*dt), camK=camEV0+camSpring*camE0;
+      camera=camTarget+camVTarget*dt+(camE0+camK*dt)*camEx;
+      camVel=camVTarget+(camEV0-camSpring*camK*dt)*camEx;
       // The home tile (index 0) is the lowest surface. The run ends only once no tile top is below the ball any more;
       // merely leaving the old screen-bottom threshold while lower tiles exist no longer ends the run.
       if(ball.y-ball.r>tiles[0].y){
@@ -1807,7 +1856,7 @@
     };
     window.__glowstepHost={
       pause(){if(running&&!paused)togglePause();},
-      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,springVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,tetherHold,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
+      state(){return {running,paused,lastEnd,score,points,level,best,combo,comboMult,comboWindow:TUNE.COMBO_WINDOW,checkpointUsed,checkpoint:checkpoint?{index:checkpoint.index,level:checkpoint.level,points:checkpoint.points,seed:checkpoint.seed}:null,x:ball.x,y:ball.y,vx:ball.vx,vy:ball.vy,grounded:ball.grounded,platform:ball.platform,r:ball.r,camera,camVel:+camVel.toFixed(2),camGuardUsed,coyote:+coyote.toFixed(3),jumpBuffer:+jumpBuffer.toFixed(3),fxEnabled,W,H,gapMin,gapMax,gapAvg,gravity:GRAVITY,jumpVel,jumpApex,moonJumpVel,springVel,bubbleJumpVel,hAccel,hMax,tileBase,tileMaxSpeed,tilePace,tilePaceMax:TILE_PACE_MAX,tileVmaxLevel:TILE_VMAX_LEVEL,spacing:SPACING,resScale,canvasW:canvas.width,canvasH:canvas.height,renderTier,renderFactor:RENDER_TIERS[renderTier],frameMs:+frameEma.toFixed(1),frames:renderedFrames,controls:controlsMode,held:{left:held.left||touchHeld.left,right:held.right||touchHeld.right},pointers:activePointers.size,hint:!!(touchHint&&touchHint.classList&&touchHint.classList.contains('show')),runSeed,shield,elecChain,tetherHold,lastSafe,lastCause,slideVx:ball.slideVx,burstVx:ball.burstVx,lowGravity:!!ball.lowGravity,worldLevel,worldBlend:+worldBlend.toFixed(3),powers:POWERS,powerAudit:{checks:powerAudit.checks,fitted:powerAudit.fitted,failed:powerAudit.failed,downgraded:powerAudit.downgraded,shifted:powerAudit.shifted,bubbleGapMax:+powerAudit.bubbleGapMax.toFixed(1)},sprites:tileSprites.size};},
       skipLevel,
       // Test hooks (used by the automated power checks; harmless in play).
       debugSetTile(index,patch){const p=tiles&&tiles[index];if(!p)return null;Object.assign(p,patch);p.sprite=null;
@@ -1817,7 +1866,7 @@
         return true;},
       debugRescue(){if(shield)rescueWithShield();return shield;},
       // Drops the ball from just above tile `index` so the next frames land on it (used by the automated power checks).
-      debugDrop(index,vx){const p=tiles&&tiles[clamp(Math.round(index),1,GAME.TILES)];if(!p)return null;for(let k=0;k<p.index;k++)tiles[k].hit=true;score=p.index-1;lastSafe=p.index-1;level=levelForScore(p.index);tilePace=tilePaceAt(level);ball.x=p.x+p.w/2;ball.y=p.y-ball.r-3;ball.vx=vx||0;ball.vy=0;ball.grounded=false;ball.platform=null;ball.slideVx=0;ball.burstVx=0;ball.lowGravity=false;camera=Math.min(0,ball.y-H*.58);return {x:p.x,y:p.y,w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star};},
+      debugDrop(index,vx){const p=tiles&&tiles[clamp(Math.round(index),1,GAME.TILES)];if(!p)return null;for(let k=0;k<p.index;k++)tiles[k].hit=true;score=p.index-1;lastSafe=p.index-1;level=levelForScore(p.index);tilePace=tilePaceAt(level);ball.x=p.x+p.w/2;ball.y=p.y-ball.r-3;ball.vx=vx||0;ball.vy=0;ball.grounded=false;ball.platform=null;ball.slideVx=0;ball.burstVx=0;ball.lowGravity=false;camera=Math.min(0,ball.y-H*CAM.BASE); camVel=0; camGuard=-Infinity; camGuardUsed=false; camBrake=0;return {x:p.x,y:p.y,w:p.w,h:p.h,type:p.type,mix:p.mix||0,power:powerOf(p),star:!!p.star};},
       // Teleports the ball below the lowest tile in free fall (i.e. with no tile left below it, the new fall-off condition).
       debugFall(){ball.grounded=false;ball.platform=null;ball.vy=200;ball.y=tiles[0].y+ball.r+40;},
       audio(){const a=typeof audio!=='undefined'&&audio?audio:{state:'none'};return {contextState:a.state,musicOn:!!musicTimer,musicBus:!!musicBus,musicStep};},
