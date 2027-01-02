@@ -6,10 +6,10 @@ offline game from `file:///android_asset/www/index.html` and forwards device saf
 page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app through the injected
 `window.GlowstepAndroid` JavaScript bridge, so the asset URL carries no query string or fragment.
 
-- Package: `com.sigmakoji.glowstep`, version 1.0.16 (17), minSdk 24 (Android 7.0+), targetSdk 34
+- Package: `com.sigmakoji.glowstep`, version 1.0.17 (18), minSdk 24 (Android 7.0+), targetSdk 34
 - Permissions: none; runs completely offline from bundled assets
-- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.16, code 17) both
-  carry the current web build (critically damped spring camera with no zoom: still during normal jumps, tile-last-stood-on eased to the 62% screen line after landing, one guarded lift for tall power jumps, real falls tracked at that line so lower tiles scroll in with the ball, lower tiles rendered during falls, 1000 tiles / 10 powered colour worlds, green Spring auto-bounce restored,
+- Build state: the bundled assets in `app/src/main/assets/www/` and `Glowstep.apk` (1.0.17, code 18) both
+  carry the current web build (phone render scale starting at 0.8 with a 1.8 MP backing-store budget and faster adaptive step-down, responsive ball control with 2400 px/s² acceleration, 0.00001 drag, 9 / 6 px steering drag thresholds, 0.17 s jump buffer, 0.12 s coyote time and 180 ms taps; plus the critically damped spring camera with no zoom from 1.0.16: still during normal jumps, tile-last-stood-on eased to the 62% screen line after landing, one guarded lift for tall power jumps, real falls tracked at that line so lower tiles scroll in with the ball, lower tiles rendered during falls, 1000 tiles / 10 powered colour worlds, green Spring auto-bounce restored,
   every lime Wind tile fast, Crumble tiles respawning after they break, strict Electric fuse with tether groups, pause-menu Exit that closes the app
   through `GlowstepAndroid.exitApp()`, persistent Water slide, 35% faster tile movement, spacing config,
   plus checkpoints, combo and the earlier touch/lag fixes). The APK is signed with the same release key as
@@ -21,20 +21,24 @@ page (`window.__setSafeArea(top,right,bottom,left)`). The page detects the app t
   first). Touch mode hides the button bar so the game fills the whole screen: hold the left or right half
   of the game surface to move, drag or swipe sideways to steer in the drag direction (the drag overrides
   the starting half), tap quickly or swipe up to jump, and a second finger tapping anywhere jumps without
-  changing direction (dragging that finger sideways steers too). Steering uses a 14 px drag threshold with
-  9 px release hysteresis, reverses faster than it accelerates, and buffers jumps for 0.14 s (0.10 s coyote
-  time); the text hint's side pill highlights while steering, and the old small white/edge arrows are
+  changing direction (dragging that finger sideways steers too). Steering uses a 9 px drag threshold with
+  6 px release hysteresis (a small thumb nudge switches sides), reverses faster than it accelerates, and
+  buffers jumps for 0.17 s (0.12 s coyote time, taps up to 180 ms, 14 px upward swipe); the text hint's side pill highlights while steering, and the old small white/edge arrows are
   removed. On Android 10+ the bottom corners along both side edges are excluded from system back-gestures
   so a thumb resting near the screen edge steers the game instead of leaving or pausing it. Buttons mode
   shows the large on-screen Left / JUMP / Right buttons (multi-touch); desktop keyboard controls work in
   either mode. Settings has Sound, Effects (shake/particles) and Controls toggles; Android Back button pauses
   an active run, and losing window focus or switching apps pauses the run.
-- Performance: canvas backing store rendered at device pixel ratio capped at 2×, cached background /
+- Performance: canvas backing store rendered at device pixel ratio capped at 2× and at a 1.8 MP pixel
+  budget (touch devices), starting one quality step lower on touch devices (render factor 0.8, so a 1080p
+  phone draws about 0.75 MP per frame instead of about 2.6 MP), cached background /
   ball / trail / tile sprites rebuilt only on resize or quality change, allocation-free indexed
   `requestAnimationFrame` loop, no `backdrop-filter` blur over the canvas, desynchronized opaque canvas.
   Adaptive quality: frames averaging over 19.5 ms (low-end device or screen recording) step the internal
-  render scale down 1 → 0.8 → 0.64 → 0.5 after ~0.4 s of slow frames (0.8 s cooldown between steps) and a
-  new run restores full quality; tile sprites are prewarmed in idle time for both normal and hit states so
+  render scale down 1 → 0.8 → 0.64 → 0.5 after 10 slow frames (~0.2 s, 0.45 s cooldown between steps),
+  the drop is remembered for the rest of the session (later runs start at the lower scale instead of
+  snapping back to full quality), and frames slower than 70 ms (one-off stalls, throttled background
+  tabs) are ignored; tile sprites are prewarmed in idle time for both normal and hit states so
   no shadow-blurred canvas is rasterised mid-jump. Touch steering caches the canvas rectangle, so dragging
   never forces a layout/style flush per touch sample. On displays above ~60 Hz only alternate vsyncs are
   rendered so the game runs near 60 fps at half the GPU load. The animation loop is single-flight: pause,
@@ -95,7 +99,7 @@ Requirements: JDK 17+ and an Android SDK with `platforms;android-34` and `build-
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 # optional: -ToolsDir C:\path\to\android-tools  (expects <ToolsDir>\jdk\<jdk> and <ToolsDir>\sdk)
-# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.16 -VersionCode 17
+# optional: -OutApk C:\path\to\Glowstep.apk -VersionName 1.0.17 -VersionCode 18
 ```
 
 The script compiles resources with `aapt2`, compiles Java with `javac`, dexes with `d8`, adds the web

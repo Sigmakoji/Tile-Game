@@ -219,11 +219,11 @@
       // Power jump velocities (Moon, Spring, Bubblegum) are derived from jumpApex in POWERS below.
 
       // ---- Ball sideways movement (scaled by hs = gapAvg / H_SPEED_REF_GAP, clamped) ----
-      H_ACCEL_BASE: 1050,                         // horizontal acceleration while left/right is held
+      H_ACCEL_BASE: 2400,                         // horizontal acceleration while left/right is held (snappy start and direction flips)
       H_MAX_BASE: 300,                            // horizontal speed cap
       H_SPEED_REF_GAP: 85,                        // average top-to-top gap at which the two values above apply unscaled
-      H_SPEED_MIN_SCALE: 0.8, H_SPEED_MAX_SCALE: 1.5,
-      H_VX_DRAG: 0.001,                           // ball.vx is multiplied by H_VX_DRAG^dt every second (higher = quicker stop)
+      H_SPEED_MIN_SCALE: 1.0, H_SPEED_MAX_SCALE: 1.5, // never slower than the reference course (narrow-gap levels stay responsive)
+      H_VX_DRAG: 0.00001,                         // ball.vx is multiplied by H_VX_DRAG^dt every second (lower = quicker stop: ~0.1s time constant)
 
       // ---- Tile sideways movement (patrol sweeps), as fractions of the world width ----
       TILE_BASE_SPAN: 0.27,                       // sweep=1 tile at level-1 pace (0.27 × world width per second; raised 1.35× with TILE_MAX_SPAN)
@@ -311,9 +311,16 @@
     const TILE_VMAX_LEVEL=6;        // level at which the curve reaches Vmax; later levels stay flat (straight) at Vmax
     const TRAIL_LEN=15;
     const RENDER_TIERS=[1,.8,.64,.5]; // adaptive render-quality steps (frame-time driven)
+    // Phones and the Android WebView start one step lower (0.8) so the first frames of every run are already cheap,
+    // and the adaptive drops are remembered for the rest of the session (they never climb back up mid-run).
+    const TOUCH_DEVICE=isNative||(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches&&Math.min(screen.width||9999,screen.height||9999)<=900);
+    const START_TIER=TOUCH_DEVICE?1:0;
+    // Backing-store pixel budget at tier 0: desktop browsers keep the old 2.6 MP ceiling, touch devices are held to
+    // 1.8 MP (with START_TIER 0.8 a 1080p phone renders ~0.75 MP instead of ~2.6 MP: a fraction of the fill cost).
+    const MAX_RENDER_PIXELS=TOUCH_DEVICE?1.8e6:2.6e6;
     const MIN_FRAME_MS=9.5;         // redraw cap: on 120Hz+ panels render alternate vsyncs (≈60-72fps, half the GPU load)
-    const SLOW_FRAME_MS=19.5, SLOW_FRAME_LIMIT=24, QUALITY_COOLDOWN_MS=800; // drop render scale after ~0.4s of slow frames
-    let renderTier=0, frameEma=16.7, slowFrames=0, lastQualityAt=0, renderedFrames=0;
+    const SLOW_FRAME_MS=19.5, SLOW_FRAME_LIMIT=10, QUALITY_COOLDOWN_MS=450; // drop render scale after ~0.2s of slow frames
+    let renderTier=START_TIER, learnedTier=START_TIER, frameEma=16.7, slowFrames=0, lastQualityAt=0, renderedFrames=0;
     const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
     const rnd=(a,b)=>a+Math.random()*(b-a);
 
@@ -328,8 +335,8 @@
       COMBO_MAX_MULT: 5,             // multiplier cap
       COMBO_MAX: 30,                 // streak counter cap (pitch caps separately)
       COMBO_PITCH_MAX: 12,           // maximum chime pitch lift in semitones
-      JUMP_BUFFER: 0.14,             // seconds a jump press is remembered before landing
-      COYOTE_TIME: 0.10,             // seconds after leaving a tile when a jump still works
+      JUMP_BUFFER: 0.17,             // seconds a jump press is remembered before landing
+      COYOTE_TIME: 0.12,             // seconds after leaving a tile when a jump still works
       REVERSE_ASSIST: 1.85,          // extra acceleration when steering against current vx
       SQUASH_RETURN: 14,             // how fast ball squash/stretch settles
       SHAKE_LAND: 1.3,               // subtle landing shake strength
@@ -1060,7 +1067,7 @@
       tryJump();
     }
     function launchRun(initOpts,fresh){
-      if(renderTier!==0){renderTier=0;layoutWorld();}
+      if(renderTier!==learnedTier){renderTier=learnedTier;layoutWorld();}
       frameEma=16.7;slowFrames=0;lastQualityAt=performance.now();
       if(fresh){checkpoint=null;checkpointUsed=false;}
       cancelFrame(); lastMusicPump=0;
@@ -1135,7 +1142,7 @@
     /* ---------- loop (variable dt, swept landing, no per-frame canvas allocations) ---------- */
     function setRenderTier(t){
       if(t===renderTier||t<0||t>=RENDER_TIERS.length)return;
-      renderTier=t;lastQualityAt=performance.now();slowFrames=0;
+      renderTier=t;if(t>learnedTier)learnedTier=t;lastQualityAt=performance.now();slowFrames=0;
       layoutWorld();     // rebuilds background/sprites at the new resolution; world geometry is unchanged
       prewarmTileSprites();
     }
@@ -1153,10 +1160,11 @@
       if(raw<MIN_FRAME_MS){queueFrame();return;}
       last=now; renderedFrames++;
       const dt=Math.min(.032,raw/1000||0);
-      // Adaptive internal resolution: if frames stay slow for ~0.75s (low-end device, or the extra load of a
-      // screen recorder), step the render scale down so tiles keep gliding. A new run restores full quality.
-      if(raw>0&&raw<200){
-        frameEma+=(raw-frameEma)*.1;
+      // Adaptive internal resolution: if frames stay slow for ~0.2s (low-end device, or the extra load of a
+      // screen recorder), step the render scale down so tiles keep gliding. The step is kept for later runs.
+      // One-off stalls and browser-throttled (occluded) frames above 70ms are ignored so they never poison the average.
+      if(raw>0&&raw<70){
+        frameEma+=(raw-frameEma)*.15;
         if(renderTier<RENDER_TIERS.length-1){
           if(frameEma>SLOW_FRAME_MS){if(++slowFrames>=SLOW_FRAME_LIMIT&&now-lastQualityAt>QUALITY_COOLDOWN_MS)setRenderTier(renderTier+1);}
           else slowFrames=0;
@@ -1803,7 +1811,8 @@
       if(!cw||!ch)return false;
       // Crisp high-DPI backing store, capped at 2x (and at the maximum canvas texture size) for a stable fill
       // rate, then scaled by the adaptive render tier so recording / low-end devices can keep 60fps.
-      const dpr=Math.min(window.devicePixelRatio||1, 2, 2400/Math.max(1,cw), 2600/Math.max(1,ch))*RENDER_TIERS[renderTier];
+      const pixelCap=Math.sqrt(MAX_RENDER_PIXELS/Math.max(1,cw*ch));
+      const dpr=Math.min(window.devicePixelRatio||1, 2, 2400/Math.max(1,cw), 2600/Math.max(1,ch), pixelCap)*RENDER_TIERS[renderTier];
       let u;
       if(isNative){
         // Keep a 400x540 minimum logical design space, then reveal more world on taller/larger screens.
@@ -1977,7 +1986,7 @@
     // A release only counts as a tap when it was brief: holding a side longer than this is movement only,
     // so letting go after steering never causes an accidental jump. A horizontal drag past STEER_DRAG
     // switches steering to the drag direction; returning to the start point restores the resting side.
-    const TAP_MAX_MS=150, TAP_SLOP=16, SWIPE_UP_DIST=18, STEER_DRAG=14, STEER_RELEASE=9;
+    const TAP_MAX_MS=180, TAP_SLOP=16, SWIPE_UP_DIST=14, STEER_DRAG=9, STEER_RELEASE=6;
     // The canvas rect is cached: pointermove must never force a layout/style flush (hint highlight writes to CSS
     // data attributes only when the held side changes, which would otherwise re-layout the page on every drag
     // sample). It is refreshed when a touch starts and invalidated on resize / rotation.
